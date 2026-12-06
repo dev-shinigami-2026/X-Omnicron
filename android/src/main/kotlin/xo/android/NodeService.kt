@@ -1,0 +1,106 @@
+package xo.android
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import xo.core.DeviceStatus
+
+/**
+ * Keeps X Omnicron reachable while the app is in the background. The persistent
+ * notification shows, at all times, how many devices are connected.
+ */
+class NodeService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        ServiceCompat.startForeground(
+            this, NOTIFICATION_ID, buildNotification(0),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0,
+        )
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+        multicastLock = wifi.createMulticastLock("xomnicron-discovery").apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+        val node = (application as XoApp).startNode()
+        scope.launch {
+            node.devices.collect { list ->
+                val count = list.count { it.status == DeviceStatus.CONNECTED }
+                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(count))
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        (application as XoApp).stopNode()
+        multicastLock?.let { if (it.isHeld) it.release() }
+        super.onDestroy()
+    }
+
+    private fun createChannel() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Connection status", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows while X Omnicron is reachable by your devices"
+            },
+        )
+    }
+
+    private fun buildNotification(connected: Int): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this, 1, Intent(this, NodeService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("X Omnicron is active")
+            .setContentText(
+                when (connected) {
+                    0 -> "Reachable on the local network · no devices connected"
+                    1 -> "1 device connected"
+                    else -> "$connected devices connected"
+                },
+            )
+            .setOngoing(true)
+            .setContentIntent(open)
+            .addAction(0, "Stop", stop)
+            .build()
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "xo_status"
+        private const val NOTIFICATION_ID = 1
+        const val ACTION_STOP = "xo.android.STOP"
+    }
+}

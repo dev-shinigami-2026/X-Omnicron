@@ -1,0 +1,60 @@
+package xo.desktop
+
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import xo.core.DEFAULT_TCP_PORT
+import xo.core.NodeConfig
+import xo.core.OmnicronNode
+import xo.core.identity.FileIdentity
+import java.io.File
+
+/**
+ * Optional arguments (useful for running two instances on one computer):
+ *   --data-dir=PATH   where identity, trusted devices and settings are stored
+ *   --port=N          TCP port to listen on (default 47821)
+ */
+fun main(args: Array<String>) {
+    // Also set in the launcher's JVM args; repeated here for runs from an IDE.
+    System.setProperty("java.net.preferIPv4Stack", "true")
+    val opts = args.mapNotNull { a ->
+        a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
+    }.toMap()
+    val dataDir = File(opts["data-dir"] ?: defaultDataDir())
+    val port = opts["port"]?.toIntOrNull() ?: DEFAULT_TCP_PORT
+
+    val node = OmnicronNode(
+        identity = FileIdentity(dataDir),
+        storageDir = dataDir,
+        defaultName = System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "My computer",
+        os = osDescription(),
+        config = NodeConfig(tcpPort = port, extraBeaconHosts = listOf("127.0.0.1")),
+        logger = { println(it) },
+    )
+    node.start()
+
+    application {
+        Window(
+            onCloseRequest = {
+                node.stop()
+                exitApplication()
+            },
+            title = "X Omnicron",
+            state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
+        ) {
+            XoTheme { DesktopApp(node) }
+        }
+    }
+}
+
+private fun defaultDataDir(): String {
+    val appData = System.getenv("APPDATA")
+    return if (appData != null) File(appData, "XOmnicron").path else File(System.getProperty("user.home"), ".xomnicron").path
+}
+
+private fun osDescription(): String {
+    val name = System.getProperty("os.name") ?: "Unknown OS"
+    return if (name.startsWith("Windows")) name else "$name ${System.getProperty("os.version") ?: ""}".trim()
+}
