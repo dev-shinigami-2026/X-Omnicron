@@ -44,6 +44,8 @@ internal object Wire {
  * An authenticated, encrypted connection to another X Omnicron device.
  *
  * Handshake (both sides):
+ *  0. TLS 1.3 (see [TlsIdentity]) wraps the TCP connection; both certificates' fingerprints
+ *     join the transcript below, binding the TLS layer to the device identities.
  *  1. Exchange HELLO {protocol, identity public key, ephemeral ECDH key, nonce, name, os, port}.
  *     The initiator sends first.
  *  2. transcript = SHA-256(both HELLOs). shared = ECDH(ephemeral keys).
@@ -68,6 +70,8 @@ class SecureChannel private constructor(
     val peerPort: Int,
     val pairingCode: String,
     val isInitiator: Boolean,
+    /** The negotiated transport security, e.g. "TLS 1.3 · TLS_AES_256_GCM_SHA384". */
+    val security: String,
 ) {
     val peerId: String = Crypto.deviceId(peerPublicKey)
     private var sendCounter = 0L
@@ -100,7 +104,7 @@ class SecureChannel private constructor(
     private class Hello(val pub: ByteArray, val eph: ByteArray, val name: String, val os: String, val port: Int)
 
     companion object {
-        const val PROTOCOL = "xomnicron/1"
+        const val PROTOCOL = "xomnicron/2"
 
         /** Test hook: called before every send, to assert sends never happen on a UI thread. */
         @Volatile internal var sendGuard: (() -> Unit)? = null
@@ -149,9 +153,26 @@ class SecureChannel private constructor(
             os: String,
             listenPort: Int,
             initiator: Boolean,
+            tls: TlsIdentity? = null,
         ): SecureChannel {
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.tcpNoDelay = true
+            val ssl = tls?.let {
+                try {
+                    it.wrap(socket, client = initiator)
+                } catch (e: Exception) {
+                    throw HandshakeException("Secure connection (TLS) failed: not an X Omnicron device, or an older version (${e.message ?: e.javaClass.simpleName})")
+                }
+            }
+            val socket: Socket = ssl ?: socket
+            // Fingerprints of the TLS certificates, initiator's first; empty without TLS (tests only).
+            val tlsBinding: ByteArray = if (ssl != null && tls != null) {
+                val peerCert = ssl.session.peerCertificates.firstOrNull()?.encoded ?: throw HandshakeException("The other device sent no TLS certificate")
+                val mine = tls.fingerprint
+                val theirs = Crypto.sha256(peerCert)
+                if (initiator) mine + theirs else theirs + mine
+            } else ByteArray(0)
+            val security = ssl?.session?.let { "${it.protocol.replace("TLSv", "TLS ")} · ${it.cipherSuite}" } ?: "Not using TLS"
             val input = DataInputStream(BufferedInputStream(socket.getInputStream()))
             val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream()))
             val eph = Crypto.generateEcKeyPair()
@@ -181,7 +202,7 @@ class SecureChannel private constructor(
             if (peer.pub.contentEquals(identity.publicKey)) throw HandshakeException("That address is this device")
 
             val (helloI, helloR) = if (initiator) myHello to peerRaw else peerRaw to myHello
-            val transcript = Crypto.sha256("xo-transcript-v1".toByteArray(), lengthPrefixed(helloI), lengthPrefixed(helloR))
+            val transcript = Crypto.sha256("xo-transcript-v2".toByteArray(), lengthPrefixed(helloI), lengthPrefixed(helloR), lengthPrefixed(tlsBinding))
             val shared = try {
                 Crypto.ecdh(eph.private, Crypto.decodePublicKey(peer.eph))
             } catch (e: Exception) {
@@ -203,6 +224,7 @@ class SecureChannel private constructor(
                 peerPort = peer.port,
                 pairingCode = code,
                 isInitiator = initiator,
+                security = security,
             )
 
             val myRole = if (initiator) 'I' else 'R'

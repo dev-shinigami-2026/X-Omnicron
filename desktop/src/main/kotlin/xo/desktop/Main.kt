@@ -9,7 +9,27 @@ import xo.core.DEFAULT_TCP_PORT
 import xo.core.NodeConfig
 import xo.core.OmnicronNode
 import xo.core.identity.FileIdentity
+import xo.core.transfer.LocalFileAccess
+import xo.core.transfer.TransferEngine
 import java.io.File
+import java.util.Properties
+
+/** Where received files go. Defaults to Downloads/X Omnicron; the user can change it. */
+class ReceiveFolder(dataDir: File) {
+    private val file = File(dataDir, "transfer.properties")
+    private val props = Properties().apply { if (file.isFile) file.inputStream().use { load(it) } }
+    val default = File(File(System.getProperty("user.home"), "Downloads"), "X Omnicron")
+
+    @Volatile var current: File = props.getProperty("folder")?.let(::File) ?: default
+        private set
+
+    fun set(folder: File) {
+        current = folder
+        props.setProperty("folder", folder.absolutePath)
+        file.parentFile?.mkdirs()
+        file.outputStream().use { props.store(it, "X Omnicron transfer settings") }
+    }
+}
 
 /**
  * Optional arguments (useful for running two instances on one computer):
@@ -30,9 +50,22 @@ fun main(args: Array<String>) {
         storageDir = dataDir,
         defaultName = System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "My computer",
         os = osDescription(),
-        config = NodeConfig(tcpPort = port, extraBeaconHosts = listOf("127.0.0.1")),
+        config = NodeConfig(
+            tcpPort = port,
+            extraBeaconHosts = listOf("127.0.0.1"),
+            // --mdns=off disables mDNS (e.g. a second instance on the same computer).
+            mdns = if (opts["mdns"] == "off") null else JmdnsPlatform { println(it) },
+        ),
         logger = { println(it) },
     )
+    val receiveFolder = ReceiveFolder(dataDir)
+    val transfers = TransferEngine(
+        storageDir = dataDir,
+        files = LocalFileAccess({ receiveFolder.current }, File(dataDir, "parts")),
+        history = SqliteTransferHistory(File(dataDir, "history.db")),
+        logger = { println(it) },
+    )
+    node.register(transfers)
     node.start()
 
     application {
@@ -44,7 +77,7 @@ fun main(args: Array<String>) {
             title = "X Omnicron",
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
         ) {
-            XoTheme { DesktopApp(node) }
+            XoTheme { DesktopApp(node, transfers, receiveFolder) }
         }
     }
 }

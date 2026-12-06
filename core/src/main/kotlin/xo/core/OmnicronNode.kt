@@ -27,11 +27,15 @@ import kotlinx.serialization.json.put
 import xo.core.crypto.Crypto
 import xo.core.discovery.Beacon
 import xo.core.discovery.Discovery
+import xo.core.discovery.MdnsDiscovery
+import xo.core.discovery.MdnsService
 import xo.core.identity.DeviceIdentity
 import xo.core.identity.deviceId
 import xo.core.net.HandshakeException
 import xo.core.net.Net
 import xo.core.net.SecureChannel
+import xo.core.service.PeerLink
+import xo.core.service.PeerService
 import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -68,6 +72,8 @@ class OmnicronNode(
     }
 
     private val trust = TrustStore(File(storageDir, "trusted-devices.json"))
+    /** This device's TLS key and certificate (created on first start). */
+    private val tls = xo.core.net.TlsIdentity(storageDir)
     private val settingsFile = File(storageDir, "settings.json")
     @Volatile private var settings: NodeSettings = loadSettings(defaultName)
 
@@ -80,6 +86,7 @@ class OmnicronNode(
     private val lastErrors = ConcurrentHashMap<String, String>()
     private val firstSeenUnconnected = ConcurrentHashMap<String, Long>()
     private val lastAutoAttempt = ConcurrentHashMap<String, Long>()
+    private val services = java.util.concurrent.CopyOnWriteArrayList<PeerService>()
 
     private val _devices = MutableStateFlow<List<DeviceView>>(emptyList())
     val devices: StateFlow<List<DeviceView>> = _devices.asStateFlow()
@@ -92,6 +99,7 @@ class OmnicronNode(
 
     private var server: ServerSocket? = null
     private var discovery: Discovery? = null
+    private var mdns: MdnsDiscovery? = null
     @Volatile private var listenPort = 0
     @Volatile private var listenError: String? = null
     @Volatile private var lastLocalRefresh = 0L
@@ -118,6 +126,15 @@ class OmnicronNode(
             log = ::log,
             router = config.router,
         ).also { it.start() }
+        mdns = config.mdns?.let { platform ->
+            MdnsDiscovery(
+                platform = platform,
+                selfInfo = { MdnsService(id, settings.deviceName, os, null, listenPort) },
+                onBeacon = ::onBeacon,
+                log = ::log,
+                intervalMs = config.beaconIntervalMs,
+            ).also { it.start() }
+        }
         scope.launch {
             while (isActive && running) {
                 runCatching { tick() }.onFailure { log("Maintenance error: $it") }
@@ -138,6 +155,7 @@ class OmnicronNode(
         // Stop accepting first, so no new session can appear while we say goodbye.
         runCatching { server?.close() }
         discovery?.stop()
+        mdns?.stop()
         val open = synchronized(sessions) { sessions.values.toList() }
         val goodbye = thread(name = "xo-shutdown", isDaemon = true) {
             open.forEach { it.close("Shutting down", notifyReason = "shutdown") }
@@ -179,6 +197,17 @@ class OmnicronNode(
     }
 
     // ------------------------------------------------------------------ public API
+
+    /** Plugs a feature engine in. It only ever sees trusted, connected devices. */
+    fun register(service: PeerService) {
+        require(services.none { it.channel == service.channel || it.controlPrefix == service.controlPrefix }) {
+            "Service channel ${service.channel} / prefix ${service.controlPrefix} already registered"
+        }
+        services += service
+        // Devices already connected when the service is added.
+        sessions.values.filter { it.state == DeviceStatus.CONNECTED && !it.isClosed }
+            .forEach { service.onConnected(it.linkFor(service)) }
+    }
 
     /** Connect (and pair if needed) to a discovered or previously trusted device. */
     fun connectToDevice(deviceId: String) {
@@ -319,7 +348,7 @@ class OmnicronNode(
                     throw IOException("Could not reach $host:$port: ${connectFailureReason(e)}")
                 }
                 val ch = try {
-                    SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = true)
+                    SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = true, tls = tls)
                 } catch (e: Exception) {
                     sock.close()
                     throw e
@@ -357,7 +386,7 @@ class OmnicronNode(
     private fun handleInbound(sock: Socket) {
         val remote = sock.inetAddress?.hostAddress ?: "?"
         try {
-            val ch = SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = false)
+            val ch = SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = false, tls = tls)
             attach(ch, remote, inbound = true)
         } catch (e: Throwable) {
             // Throwable, not Exception: whatever goes wrong, the peer must not be left hanging.
@@ -488,6 +517,7 @@ class OmnicronNode(
             host = s?.host ?: b?.host ?: t?.lastHost,
             port = s?.peerPort?.takeIf { it > 0 } ?: b?.port ?: t?.lastPort?.takeIf { it > 0 },
             connectionMethod = s?.method,
+            security = s?.ch?.security,
             rttMs = if (status == DeviceStatus.CONNECTED) s?.rtt else null,
             quality = if (status == DeviceStatus.CONNECTED) s?.rtt?.let(LinkQuality::fromRtt) else null,
             pairingCode = if (status == DeviceStatus.PAIRING) s?.ch?.pairingCode else null,
@@ -511,6 +541,8 @@ class OmnicronNode(
         discoveryActive = discovery?.active == true,
         discoveryPort = config.discoveryPort,
         discoveryError = discovery?.error,
+        mdnsActive = mdns?.active,
+        mdnsError = mdns?.error,
         acceptNewPairings = settings.acceptNewPairings,
         interfaces = Net.interfaces(force),
     )
@@ -574,6 +606,46 @@ class OmnicronNode(
 
         val isClosed get() = closed.get()
 
+        /** What feature engines see. Only handed out while CONNECTED (paired and trusted). */
+        val link: PeerLink = object : PeerLink {
+            override val peerId: String get() = this@Session.peerId
+            override val peerName: String get() = displayName(this@Session.peerId)
+            override val isOpen: Boolean get() = !isClosed && state == DeviceStatus.CONNECTED
+            override fun sendControl(type: String, body: JsonObjectBuilder.() -> Unit): Boolean {
+                if (!isOpen) return false
+                this@Session.sendControl(type, body)
+                return !isClosed
+            }
+            override fun sendData(payload: ByteArray): Boolean = false // Replaced per service below.
+            override fun toString() = "link(${peerId.take(4)}@${createdAt})"
+        }
+
+        /** Sends a data frame for a service channel: [MSG_DATA][channel][payload]. */
+        fun sendData(channel: Int, payload: ByteArray): Boolean {
+            if (isClosed || state != DeviceStatus.CONNECTED) return false
+            val frame = ByteArray(2 + payload.size)
+            frame[0] = MSG_DATA
+            frame[1] = channel.toByte()
+            System.arraycopy(payload, 0, frame, 2, payload.size)
+            return try {
+                ch.send(frame)
+                true
+            } catch (e: IOException) {
+                close("Connection lost (${e.message})", lost = true)
+                false
+            }
+        }
+
+        private val serviceLinks = ConcurrentHashMap<Int, PeerLink>()
+
+        /** A link whose sendData goes to [service]'s channel. Stable per session and service. */
+        fun linkFor(service: PeerService): PeerLink = serviceLinks.getOrPut(service.channel) {
+            object : PeerLink by link {
+                override fun sendData(payload: ByteArray) = this@Session.sendData(service.channel, payload)
+                override fun toString() = link.toString()
+            }
+        }
+
         fun start() {
             ch.socket.soTimeout = config.linkTimeoutMs.toInt() + 5_000
             thread(name = "xo-session-${peerId.take(4)}", isDaemon = true) { readLoop() }
@@ -601,7 +673,16 @@ class OmnicronNode(
                     if (plain.isEmpty()) continue
                     when (plain[0]) {
                         MSG_CONTROL -> handleControl(Json.parseToJsonElement(plain.copyOfRange(1, plain.size).decodeToString()).jsonObject)
-                        else -> Unit // Reserved for data streams (file transfer, screen, input) in later stages.
+                        MSG_DATA -> {
+                            // Data is only ever accepted from a paired, connected device.
+                            if (state != DeviceStatus.CONNECTED || plain.size < 2) continue
+                            val channel = plain[1].toInt() and 0xFF
+                            val service = services.firstOrNull { it.channel == channel } ?: continue
+                            // A failing feature must not take the whole connection down.
+                            runCatching { service.onData(linkFor(service), plain.copyOfRange(2, plain.size)) }
+                                .onFailure { log("Service ${service.controlPrefix} data error: $it") }
+                        }
+                        else -> Unit // Unknown frame type from a newer version: ignore.
                     }
                 }
             } catch (e: Exception) {
@@ -661,7 +742,17 @@ class OmnicronNode(
                     emit(NodeEvent.Info("$peerName removed this device from its trusted devices"))
                     close("Access revoked by $peerName")
                 }
-                else -> Unit // Unknown message from a newer version: ignore.
+                else -> {
+                    val type = m["t"]?.jsonPrimitive?.contentOrNull ?: return
+                    val service = services.firstOrNull { type.startsWith(it.controlPrefix) }
+                    when {
+                        service == null -> Unit // Unknown message from a newer version: ignore.
+                        state != DeviceStatus.CONNECTED ->
+                            log("Ignored \"$type\" from $peerName: not a paired, connected device")
+                        else -> runCatching { service.onControl(linkFor(service), type, m) }
+                            .onFailure { log("Service ${service.controlPrefix} error on \"$type\": $it") }
+                    }
+                }
             }
         }
 
@@ -728,6 +819,9 @@ class OmnicronNode(
                 )
             }
             refresh()
+            for (s in services) {
+                runCatching { s.onConnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on connect: $it") }
+            }
         }
 
         fun tick(now: Long) {
@@ -769,6 +863,11 @@ class OmnicronNode(
                 emit(NodeEvent.Info("Lost connection to $peerName. It will reconnect automatically when reachable."))
             }
             if (!silent && !wasConnected && state == DeviceStatus.PAIRING) lastErrors[peerId] = reason
+            if (wasConnected) {
+                for (s in services) {
+                    runCatching { s.onDisconnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on disconnect: $it") }
+                }
+            }
             refresh()
         }
     }

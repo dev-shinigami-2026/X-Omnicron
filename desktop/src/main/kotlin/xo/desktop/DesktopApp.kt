@@ -58,6 +58,16 @@ import xo.core.DeviceView
 import xo.core.LocalState
 import xo.core.NodeEvent
 import xo.core.OmnicronNode
+import xo.core.transfer.Direction
+import xo.core.transfer.TransferEngine
+import xo.core.transfer.TransferEvent
+import xo.core.transfer.TransferState
+import xo.core.transfer.TransferView
+import xo.core.transfer.formatBytes
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
 
 private val Accent = Color(0xFF7C9CFF)
 private val Ok = Color(0xFF4ADE80)
@@ -81,10 +91,14 @@ private val XoColors: ColorScheme = darkColorScheme(
 fun XoTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = XoColors, content = content)
 
 @Composable
-fun DesktopApp(node: OmnicronNode) {
+fun DesktopApp(node: OmnicronNode, engine: TransferEngine, receiveFolder: ReceiveFolder) {
     val devices by node.devices.collectAsState()
     val local by node.local.collectAsState()
+    val transfers by engine.transfers.collectAsState()
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(0) }
+    var historyVersion by remember { mutableStateOf(0) }
 
     LaunchedEffect(node) {
         node.events.collect { e ->
@@ -96,6 +110,50 @@ fun DesktopApp(node: OmnicronNode) {
             }
         }
     }
+    LaunchedEffect(engine) {
+        engine.events.collect { e ->
+            when (e) {
+                is TransferEvent.Incoming -> snackbar.showSnackbar("${e.peerName} wants to send ${e.title} (${formatBytes(e.totalBytes)})")
+                is TransferEvent.Finished -> {
+                    historyVersion++
+                    val what = if (e.direction == Direction.SEND) "Sent ${e.title} to ${e.peerName}" else "Received ${e.title} from ${e.peerName}"
+                    snackbar.showSnackbar(
+                        when (e.state) {
+                            TransferState.COMPLETED -> "$what · verified"
+                            TransferState.DECLINED -> "${e.title}: declined${e.error?.let { " · $it" } ?: ""}"
+                            TransferState.CANCELLED -> "${e.title}: cancelled"
+                            else -> "${e.title}: failed${e.error?.let { " · $it" } ?: ""}"
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    fun send(d: DeviceView, folder: Boolean) {
+        if (!folder) {
+            val files = pickFiles()
+            if (files.isEmpty()) return
+            engine.send(d.id, d.name, if (files.size == 1) files[0].name else "${files.size} files", false, describeFiles(files))
+            tab = 1
+            return
+        }
+        val dir = pickFolder("Choose a folder to send to ${d.name}") ?: return
+        scope.launch {
+            val items = withContext(Dispatchers.IO) { runCatching { describeFolder(dir) } }
+            items.onSuccess {
+                if (it.isEmpty()) {
+                    snackbar.showSnackbar("${dir.name} has no files to send")
+                } else {
+                    engine.send(d.id, d.name, dir.name, true, it)
+                    tab = 1
+                }
+            }.onFailure { snackbar.showSnackbar("Could not read ${dir.name}: ${it.message}") }
+        }
+    }
+
+    val incoming = transfers.filter { it.state == TransferState.INCOMING }
+    val running = transfers.count { !it.state.finished }
 
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Row(Modifier.fillMaxSize().padding(pad)) {
@@ -106,11 +164,96 @@ fun DesktopApp(node: OmnicronNode) {
             ) {
                 Header()
                 ThisDevicePanel(local, node)
+                ReceivePanel(receiveFolder)
                 ConnectPanel(node)
                 DiagnosticsPanel(local)
             }
-            DeviceList(devices, node, Modifier.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                Row(Modifier.padding(start = 24.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TabButton("Devices", tab == 0) { tab = 0 }
+                    TabButton(if (running > 0) "Transfers ($running)" else "Transfers", tab == 1) { tab = 1 }
+                    TabButton("History", tab == 2) { tab = 2 }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                when (tab) {
+                    0 -> DeviceList(devices, node, incoming, engine, ::send, Modifier.weight(1f))
+                    1 -> TransferList(transfers, engine, Modifier.weight(1f))
+                    else -> HistoryList(engine, historyVersion, { historyVersion++ }, Modifier.weight(1f))
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Text(
+            label, fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) Accent else Muted,
+        )
+    }
+}
+
+@Composable
+private fun ReceivePanel(receiveFolder: ReceiveFolder) {
+    var folder by remember { mutableStateOf(receiveFolder.current) }
+    Panel("Received files") {
+        Text(folder.absolutePath, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Accent)
+        Text("Files are never overwritten: a name that exists gets a number.", fontSize = 11.sp, color = Muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                pickFolder("Save received files in", folder)?.let { receiveFolder.set(it); folder = it }
+            }) { Text("Change") }
+            TextButton(onClick = { openFolder(folder) }) { Text("Open") }
+            if (folder != receiveFolder.default) {
+                TextButton(onClick = { receiveFolder.set(receiveFolder.default); folder = receiveFolder.default }) { Text("Reset") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferList(transfers: List<TransferView>, engine: TransferEngine, modifier: Modifier) {
+    LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Spacer(Modifier.height(12.dp)) }
+        if (transfers.isEmpty()) {
+            item { EmptyHint("No transfers. Use Send files or Send folder on a connected device.") }
+        } else if (transfers.any { it.state.finished }) {
+            item { TextButton(onClick = { engine.clearFinished() }) { Text("Clear finished") } }
+        }
+        items(transfers, key = { it.id }) { TransferCard(it, engine) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun HistoryList(engine: TransferEngine, version: Int, onCleared: () -> Unit, modifier: Modifier) {
+    val entries = remember(version) { runCatching { engine.history() }.getOrDefault(emptyList()) }
+    var confirm by remember { mutableStateOf(false) }
+    LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        item { Spacer(Modifier.height(12.dp)) }
+        if (entries.isEmpty()) {
+            item { EmptyHint("Finished transfers are listed here.") }
+        } else {
+            item { TextButton(onClick = { confirm = true }) { Text("Clear history", color = Bad) } }
+        }
+        items(entries, key = { it.id }) { HistoryRow(it) }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Clear transfer history?") },
+            text = { Text("Removes the list of ${entries.size} finished transfers. Received files stay where they were saved.") },
+            confirmButton = {
+                Button(onClick = { engine.clearHistory(); confirm = false; onCleared() }, colors = ButtonDefaults.buttonColors(containerColor = Bad)) {
+                    Text("Clear")
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
     }
 }
 
@@ -159,6 +302,10 @@ private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
             if (local.discoveryActive) "Discovery active (UDP ${local.discoveryPort})" else "Discovery unavailable",
         )
         local.discoveryError?.let { Text(it, color = Warn, fontSize = 12.sp) }
+        local.mdnsActive?.let { on ->
+            StatusLine(if (on && local.mdnsError == null) Ok else Warn, if (on) "mDNS discovery active" else "mDNS discovery unavailable")
+            local.mdnsError?.let { Text(it, color = Warn, fontSize = 12.sp) }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Allow new pairing requests", fontSize = 14.sp)
@@ -229,7 +376,14 @@ private fun Dot(color: Color, size: Int = 9) {
 // ---------------------------------------------------------------- device list
 
 @Composable
-private fun DeviceList(devices: List<DeviceView>, node: OmnicronNode, modifier: Modifier) {
+private fun DeviceList(
+    devices: List<DeviceView>,
+    node: OmnicronNode,
+    incoming: List<TransferView>,
+    engine: TransferEngine,
+    onSend: (DeviceView, Boolean) -> Unit,
+    modifier: Modifier,
+) {
     val pairing = devices.filter { it.status == DeviceStatus.PAIRING }
     val connected = devices.filter { it.status == DeviceStatus.CONNECTED }
     val connecting = devices.filter { it.status == DeviceStatus.CONNECTING }
@@ -241,18 +395,22 @@ private fun DeviceList(devices: List<DeviceView>, node: OmnicronNode, modifier: 
 
     LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Spacer(Modifier.height(16.dp)) }
+        if (incoming.isNotEmpty()) {
+            item { SectionTitle("Incoming files", incoming.size) }
+            items(incoming, key = { "x" + it.id }) { TransferCard(it, engine) }
+        }
         if (pairing.isNotEmpty()) {
             item { SectionTitle("Pairing requests", pairing.size) }
             items(pairing, key = { "p" + it.id }) { PairingCard(it, node) }
         }
         item { SectionTitle("Connected", connected.size + connecting.size) }
         if (connected.isEmpty() && connecting.isEmpty()) item { EmptyHint("No devices connected yet.") }
-        items(connecting, key = { "c" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }) }
-        items(connected, key = { "k" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }) }
+        items(connecting, key = { "c" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
+        items(connected, key = { "k" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
 
         item { SectionTitle("Trusted · disconnected", disconnected.size) }
         if (disconnected.isEmpty()) item { EmptyHint("Paired devices that aren't connected appear here.") }
-        items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }) }
+        items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
 
         item { SectionTitle("Available nearby", available.size) }
         if (available.isEmpty()) {
@@ -263,7 +421,7 @@ private fun DeviceList(devices: List<DeviceView>, node: OmnicronNode, modifier: 
                 )
             }
         }
-        items(available, key = { "a" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }) }
+        items(available, key = { "a" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -355,7 +513,7 @@ private fun PairingCard(d: DeviceView, node: OmnicronNode) {
 }
 
 @Composable
-private fun DeviceCard(d: DeviceView, node: OmnicronNode, onRename: () -> Unit, onRevoke: () -> Unit) {
+private fun DeviceCard(d: DeviceView, node: OmnicronNode, onRename: () -> Unit, onRevoke: () -> Unit, onSend: (DeviceView, Boolean) -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
@@ -373,11 +531,14 @@ private fun DeviceCard(d: DeviceView, node: OmnicronNode, onRename: () -> Unit, 
                     fontSize = 12.sp, color = Muted,
                 )
                 Text(statusText(d), fontSize = 12.sp, color = statusColor(d))
+                d.security?.takeIf { d.status == DeviceStatus.CONNECTED }?.let { Text("Encrypted: $it", fontSize = 11.sp, color = Muted) }
                 d.error?.takeIf { d.status != DeviceStatus.CONNECTED }?.let { Text(it, fontSize = 12.sp, color = Bad) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 when (d.status) {
                     DeviceStatus.CONNECTED -> {
+                        Button(onClick = { onSend(d, false) }) { Text("Send files") }
+                        OutlinedButton(onClick = { onSend(d, true) }) { Text("Send folder") }
                         OutlinedButton(onClick = { node.disconnect(d.id) }) { Text("Disconnect") }
                         TextButton(onClick = onRename) { Text("Rename") }
                         TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }

@@ -22,6 +22,8 @@ data class NodeConfig(
     val linkTimeoutMs: Long = 15_000,
     /** Platform hook that keeps local traffic on the local network (see [xo.core.net.LocalRouter]). */
     val router: xo.core.net.LocalRouter? = null,
+    /** Platform mDNS / DNS-SD discovery, used alongside UDP beacons. Null where unavailable. */
+    val mdns: xo.core.discovery.MdnsPlatform? = null,
 )
 
 @Serializable
@@ -60,6 +62,8 @@ data class DeviceView(
     val host: String?,
     val port: Int?,
     val connectionMethod: String?,
+    /** Transport security of the live connection, e.g. "TLS 1.3 · TLS_AES_256_GCM_SHA384". */
+    val security: String? = null,
     val rttMs: Long?,
     val quality: LinkQuality?,
     val pairingCode: String?,
@@ -83,6 +87,9 @@ data class LocalState(
     val discoveryActive: Boolean,
     val discoveryPort: Int,
     val discoveryError: String?,
+    /** mDNS / DNS-SD (null: not available on this platform). */
+    val mdnsActive: Boolean? = null,
+    val mdnsError: String? = null,
     val acceptNewPairings: Boolean,
     val interfaces: List<LocalInterface>,
 )

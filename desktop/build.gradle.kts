@@ -15,6 +15,10 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.10.2")
+    // Local transfer history (PRD: SQLite). Bundles the native library; no server, no network.
+    implementation("org.xerial:sqlite-jdbc:3.47.1.0")
+    // mDNS / DNS-SD discovery (local multicast only).
+    implementation("org.jmdns:jmdns:3.5.12")
 }
 
 compose.desktop {
@@ -23,6 +27,7 @@ compose.desktop {
         // Local discovery is IPv4 broadcast; an IPv4 socket receives it reliably on Windows.
         jvmArgs += "-Djava.net.preferIPv4Stack=true"
         nativeDistributions {
+            modules("java.sql") // SQLite transfer history (JDBC)
             targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "XOmnicron"
             packageVersion = "0.1.0"

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import xo.core.NodeConfig
 import xo.core.OmnicronNode
+import xo.core.transfer.TransferEngine
 import java.io.File
 
 class XoApp : Application() {
@@ -16,18 +17,27 @@ class XoApp : Application() {
     /** The running node, or null while the background service is stopped. */
     val node: StateFlow<OmnicronNode?> = _node.asStateFlow()
 
+    private val logger: (String) -> Unit = { Log.i("XOmnicron", it) } // Some vendors (vivo) drop debug-level logs.
+    private val storageDir by lazy { File(filesDir, "xomnicron") }
+
+    /** Where received files go, and how picked files are read. */
+    val fileAccess by lazy { AndroidFileAccess(this, storageDir) }
+
+    /** File transfers. Outlives a node restart: unfinished transfers continue on the next connection. */
+    val transfers by lazy { TransferEngine(storageDir, fileAccess, AndroidTransferHistory(this), logger) }
+
     @Synchronized
     fun startNode(): OmnicronNode {
         _node.value?.let { if (it.running) return it }
-        val logger: (String) -> Unit = { Log.i("XOmnicron", it) } // Some vendors (vivo) drop debug-level logs.
         val n = OmnicronNode(
             identity = KeystoreIdentity(),
-            storageDir = File(filesDir, "xomnicron"),
+            storageDir = storageDir,
             defaultName = deviceName(),
             os = "Android ${Build.VERSION.RELEASE}",
-            config = NodeConfig(router = AndroidLocalRouter(this, logger)),
+            config = NodeConfig(router = AndroidLocalRouter(this, logger), mdns = NsdPlatform(this, logger)),
             logger = logger,
         )
+        n.register(transfers)
         n.start()
         _node.value = n
         return n

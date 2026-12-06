@@ -19,6 +19,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import xo.core.DeviceStatus
+import xo.core.transfer.TransferEvent
+import xo.core.transfer.TransferState
+import xo.core.transfer.formatBytes
 
 /**
  * Keeps X Omnicron reachable while the app is in the background. The persistent
@@ -42,7 +45,11 @@ class NodeService : Service() {
             setReferenceCounted(false)
             acquire()
         }
-        val node = (application as XoApp).startNode()
+        val app = application as XoApp
+        val node = app.startNode()
+        scope.launch {
+            app.transfers.events.collect { e -> notifyTransfer(e) }
+        }
         scope.launch {
             node.devices.collect { list ->
                 val count = list.count { it.status == DeviceStatus.CONNECTED }
@@ -73,6 +80,11 @@ class NodeService : Service() {
                 description = "Shows while X Omnicron is reachable by your devices"
             },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(TRANSFER_CHANNEL_ID, "Files", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Incoming files waiting for your answer, and finished transfers"
+            },
+        )
     }
 
     private fun buildNotification(connected: Int): Notification {
@@ -98,7 +110,36 @@ class NodeService : Service() {
             .build()
     }
 
+    private fun notifyTransfer(e: TransferEvent) {
+        val open = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val (id, title, text) = when (e) {
+            is TransferEvent.Incoming -> Triple(e.id, "${e.peerName} wants to send files", "${e.title} · ${formatBytes(e.totalBytes)} · open X Omnicron to accept or decline")
+            is TransferEvent.Finished -> Triple(
+                e.id,
+                when (e.state) {
+                    TransferState.COMPLETED -> if (e.direction == xo.core.transfer.Direction.RECEIVE) "Received from ${e.peerName}" else "Sent to ${e.peerName}"
+                    TransferState.CANCELLED -> "Transfer cancelled"
+                    TransferState.DECLINED -> "Transfer declined"
+                    else -> "Transfer failed"
+                },
+                e.title + (e.error?.let { " · $it" } ?: ""),
+            )
+        }
+        val n = NotificationCompat.Builder(this, TRANSFER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        runCatching { getSystemService(NotificationManager::class.java).notify(id.hashCode(), n) }
+    }
+
     companion object {
+        private const val TRANSFER_CHANNEL_ID = "xo_transfers"
         private const val CHANNEL_ID = "xo_status"
         private const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "xo.android.STOP"
