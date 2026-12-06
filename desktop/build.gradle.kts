@@ -19,6 +19,14 @@ dependencies {
     implementation("org.xerial:sqlite-jdbc:3.47.1.0")
     // mDNS / DNS-SD discovery (local multicast only).
     implementation("org.jmdns:jmdns:3.5.12")
+    // Remote control: Windows SendInput (relative mouse, Unicode typing).
+    implementation("net.java.dev.jna:jna-platform:5.15.0")
+    testImplementation(kotlin("test"))
+}
+
+tasks.test {
+    // Shows capture timings from the Windows screen test.
+    testLogging { showStandardStreams = true }
 }
 
 compose.desktop {

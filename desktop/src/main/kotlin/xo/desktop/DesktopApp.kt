@@ -64,6 +64,11 @@ import xo.core.transfer.TransferEvent
 import xo.core.transfer.TransferState
 import xo.core.transfer.TransferView
 import xo.core.transfer.formatBytes
+import xo.core.clipboard.ClipboardEvent
+import xo.core.clipboard.ClipboardService
+import xo.core.remote.RemoteControlService
+import xo.core.screen.ScreenShareService
+import xo.core.service.Feature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +96,17 @@ private val XoColors: ColorScheme = darkColorScheme(
 fun XoTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = XoColors, content = content)
 
 @Composable
-fun DesktopApp(node: OmnicronNode, engine: TransferEngine, receiveFolder: ReceiveFolder) {
+fun DesktopApp(
+    node: OmnicronNode,
+    engine: TransferEngine,
+    receiveFolder: ReceiveFolder,
+    clipboard: ClipboardService,
+    remote: RemoteControlService,
+    screen: ScreenShareService,
+) {
+    val clipPeers by clipboard.peers.collectAsState()
+    val viewers by screen.viewers.collectAsState()
+    val controllers by remote.controllers.collectAsState()
     val devices by node.devices.collectAsState()
     val local by node.local.collectAsState()
     val transfers by engine.transfers.collectAsState()
@@ -107,6 +122,15 @@ fun DesktopApp(node: OmnicronNode, engine: TransferEngine, receiveFolder: Receiv
                 is NodeEvent.Error -> snackbar.showSnackbar("Error: ${e.message}")
                 is NodeEvent.Paired -> snackbar.showSnackbar("Paired with ${e.name}")
                 is NodeEvent.PairingRequest -> Unit // Shown as a card at the top of the device list.
+            }
+        }
+    }
+    LaunchedEffect(clipboard) {
+        clipboard.events.collect { e ->
+            when (e) {
+                is ClipboardEvent.Received -> snackbar.showSnackbar("Clipboard from ${e.peerName} (${e.chars} characters)")
+                is ClipboardEvent.Failed -> snackbar.showSnackbar(e.message)
+                is ClipboardEvent.Sent -> Unit // Copying happens all the time; no message for each one.
             }
         }
     }
@@ -169,6 +193,14 @@ fun DesktopApp(node: OmnicronNode, engine: TransferEngine, receiveFolder: Receiv
                 DiagnosticsPanel(local)
             }
             Column(Modifier.weight(1f).fillMaxHeight()) {
+                ControlBanner(controllers.values) { c ->
+                    node.setPermission(c.peerId, Feature.REMOTE_CONTROL, false)
+                    remote.endControl(c.peerId, "stopped on this computer")
+                }
+                ViewerBanner(viewers.values) { v ->
+                    node.setPermission(v.peerId, Feature.SCREEN, false)
+                    screen.stopViewer(v.peerId, "stopped on this computer")
+                }
                 Row(Modifier.padding(start = 24.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TabButton("Devices", tab == 0) { tab = 0 }
                     TabButton(if (running > 0) "Transfers ($running)" else "Transfers", tab == 1) { tab = 1 }
@@ -176,7 +208,7 @@ fun DesktopApp(node: OmnicronNode, engine: TransferEngine, receiveFolder: Receiv
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                 when (tab) {
-                    0 -> DeviceList(devices, node, incoming, engine, ::send, Modifier.weight(1f))
+                    0 -> DeviceList(devices, node, incoming, engine, ::send, Modifier.weight(1f)) { d -> FeatureRow(d, node, clipPeers[d.id], remote, screen) }
                     1 -> TransferList(transfers, engine, Modifier.weight(1f))
                     else -> HistoryList(engine, historyVersion, { historyVersion++ }, Modifier.weight(1f))
                 }
@@ -311,7 +343,7 @@ private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
                 Text("Allow new pairing requests", fontSize = 14.sp)
                 Text("Trusted devices can always connect", fontSize = 11.sp, color = Muted)
             }
-            Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) })
+            Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) }, colors = XoSwitchColors())
         }
     }
 }
@@ -383,6 +415,7 @@ private fun DeviceList(
     engine: TransferEngine,
     onSend: (DeviceView, Boolean) -> Unit,
     modifier: Modifier,
+    featureRow: @Composable (DeviceView) -> Unit,
 ) {
     val pairing = devices.filter { it.status == DeviceStatus.PAIRING }
     val connected = devices.filter { it.status == DeviceStatus.CONNECTED }
@@ -405,12 +438,12 @@ private fun DeviceList(
         }
         item { SectionTitle("Connected", connected.size + connecting.size) }
         if (connected.isEmpty() && connecting.isEmpty()) item { EmptyHint("No devices connected yet.") }
-        items(connecting, key = { "c" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
-        items(connected, key = { "k" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
+        items(connecting, key = { "c" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
+        items(connected, key = { "k" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
 
         item { SectionTitle("Trusted · disconnected", disconnected.size) }
         if (disconnected.isEmpty()) item { EmptyHint("Paired devices that aren't connected appear here.") }
-        items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
+        items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
 
         item { SectionTitle("Available nearby", available.size) }
         if (available.isEmpty()) {
@@ -421,7 +454,7 @@ private fun DeviceList(
                 )
             }
         }
-        items(available, key = { "a" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend) }
+        items(available, key = { "a" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
         item { Spacer(Modifier.height(24.dp)) }
     }
 
@@ -513,11 +546,19 @@ private fun PairingCard(d: DeviceView, node: OmnicronNode) {
 }
 
 @Composable
-private fun DeviceCard(d: DeviceView, node: OmnicronNode, onRename: () -> Unit, onRevoke: () -> Unit, onSend: (DeviceView, Boolean) -> Unit) {
+private fun DeviceCard(
+    d: DeviceView,
+    node: OmnicronNode,
+    onRename: () -> Unit,
+    onRevoke: () -> Unit,
+    onSend: (DeviceView, Boolean) -> Unit,
+    featureRow: @Composable (DeviceView) -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.fillMaxWidth(),
     ) {
+      Column {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Dot(statusColor(d), 12)
             Spacer(Modifier.width(14.dp))
@@ -554,6 +595,8 @@ private fun DeviceCard(d: DeviceView, node: OmnicronNode, onRename: () -> Unit, 
                 }
             }
         }
+        if (d.trusted && d.status != DeviceStatus.PAIRING) featureRow(d)
+      }
     }
 }
 

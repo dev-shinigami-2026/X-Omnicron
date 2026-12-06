@@ -9,6 +9,9 @@ import xo.core.DEFAULT_TCP_PORT
 import xo.core.NodeConfig
 import xo.core.OmnicronNode
 import xo.core.identity.FileIdentity
+import xo.core.clipboard.ClipboardService
+import xo.core.remote.RemoteControlService
+import xo.core.screen.ScreenShareService
 import xo.core.transfer.LocalFileAccess
 import xo.core.transfer.TransferEngine
 import java.io.File
@@ -66,6 +69,14 @@ fun main(args: Array<String>) {
         logger = { println(it) },
     )
     node.register(transfers)
+    val clipboardAccess = AwtClipboard { println(it) }
+    val clipboard = ClipboardService(clipboardAccess) { println(it) }
+    node.register(clipboard)
+    clipboardAccess.watch(clipboard::localChanged)
+    val remote = RemoteControlService(createInjector { println(it) }) { println(it) }
+    node.register(remote)
+    val screen = ScreenShareService(createScreenSource { println(it) }) { println(it) }
+    node.register(screen)
     node.start()
 
     application {
@@ -77,7 +88,7 @@ fun main(args: Array<String>) {
             title = "X Omnicron",
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
         ) {
-            XoTheme { DesktopApp(node, transfers, receiveFolder) }
+            XoTheme { DesktopApp(node, transfers, receiveFolder, clipboard, remote, screen) }
         }
     }
 }

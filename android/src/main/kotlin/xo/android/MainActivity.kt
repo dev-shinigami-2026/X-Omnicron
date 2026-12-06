@@ -66,6 +66,11 @@ import xo.core.LocalState
 import xo.core.NodeEvent
 import xo.core.OmnicronNode
 import xo.core.transfer.Direction
+import xo.core.clipboard.ClipboardEvent
+import xo.core.clipboard.ClipboardPeer
+import xo.core.remote.ControlTarget
+import xo.core.screen.DisplayInfo
+import xo.core.screen.ScreenTarget
 import xo.core.transfer.OutgoingFile
 import xo.core.transfer.TransferEngine
 import xo.core.transfer.TransferEvent
@@ -140,6 +145,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Android hides the clipboard from apps in the background: share a new copy when the app comes back. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus || app.clipboard.peers.value.values.none { it.active }) return
+        if (app.clipboardAccess.changedSinceLastCheck()) app.clipboard.localChanged(app.clipboardAccess.read())
+    }
+
     private fun sendFiles(d: DeviceView) {
         sendTarget = d
         pickFiles.launch(arrayOf("*/*"))
@@ -177,6 +189,10 @@ class MainActivity : ComponentActivity() {
                 destinationLabel.value = app.fileAccess.destinationLabel()
             },
             isCustomDestination = { destinationLabel.value.isNotEmpty() && app.fileAccess.destinationTree != null },
+            clipboard = app.clipboard,
+            remote = app.remote,
+            screen = app.screen,
+            onSendClipboard = { d -> app.clipboard.sendNow(d.id, app.clipboardAccess.read()) },
         )
         setContent {
             MaterialTheme(colorScheme = XoColors) {
@@ -217,6 +233,11 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, onStop: () -> Unit) {
     val transfers by tx.engine.transfers.collectAsStateWithLifecycle()
     var historyVersion by remember { mutableStateOf(0) }
     var showHistory by remember { mutableStateOf(false) }
+    val clipPeers by tx.clipboard.peers.collectAsStateWithLifecycle()
+    val targets by tx.remote.targets.collectAsStateWithLifecycle()
+    var controlling by remember { mutableStateOf<String?>(null) }
+    val screens by tx.screen.targets.collectAsStateWithLifecycle()
+    var viewing by remember { mutableStateOf<Pair<String, DisplayInfo>?>(null) }
     val local by node.local.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var renameTarget by remember { mutableStateOf<DeviceView?>(null) }
@@ -229,6 +250,15 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, onStop: () -> Unit) {
                 is NodeEvent.Error -> snackbar.showSnackbar("Error: ${e.message}")
                 is NodeEvent.Paired -> snackbar.showSnackbar("Paired with ${e.name}")
                 is NodeEvent.PairingRequest -> Unit
+            }
+        }
+    }
+    LaunchedEffect(tx.clipboard) {
+        tx.clipboard.events.collect { e ->
+            when (e) {
+                is ClipboardEvent.Received -> snackbar.showSnackbar("Clipboard from ${e.peerName} (${e.chars} characters)")
+                is ClipboardEvent.Sent -> snackbar.showSnackbar("Clipboard sent to ${e.peerName}")
+                is ClipboardEvent.Failed -> snackbar.showSnackbar(e.message)
             }
         }
     }
@@ -257,6 +287,18 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, onStop: () -> Unit) {
     val disconnected = devices.filter { it.status == DeviceStatus.DISCONNECTED }
     val available = devices.filter { it.status == DeviceStatus.AVAILABLE }
 
+    viewing?.let { (id, display) ->
+        ScreenViewer(
+            tx.screen, tx.remote, targets[id], id, devices.firstOrNull { it.id == id }?.name ?: "computer",
+            display.id, display.name,
+        ) { viewing = null }
+        return
+    }
+    controlling?.let { id ->
+        TouchpadScreen(targets[id], id, devices.firstOrNull { it.id == id }?.name ?: "computer", tx.remote) { controlling = null }
+        return
+    }
+
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         LazyColumn(
             // imePadding keeps the focused address field above the on-screen keyboard.
@@ -281,15 +323,15 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, onStop: () -> Unit) {
             }
             item { Section("Connected", connected.size) }
             if (connected.isEmpty()) item { Hint("No devices connected yet.") }
-            items(connected, key = { "k" + it.id }) { DeviceCard(it, node, tx, { renameTarget = it }, { revokeTarget = it }) }
+            items(connected, key = { "k" + it.id }) { DeviceCard(it, node, tx, clipPeers[it.id], targets[it.id], { renameTarget = it }, { revokeTarget = it }, screens[it.id], { d, disp -> viewing = d.id to disp }) { d -> controlling = d.id } }
 
             item { Section("Trusted · disconnected", disconnected.size) }
             if (disconnected.isEmpty()) item { Hint("Paired devices that aren't connected appear here.") }
-            items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, tx, { renameTarget = it }, { revokeTarget = it }) }
+            items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, tx, clipPeers[it.id], targets[it.id], { renameTarget = it }, { revokeTarget = it }, screens[it.id], { d, disp -> viewing = d.id to disp }) { d -> controlling = d.id } }
 
             item { Section("Available nearby", available.size) }
             if (available.isEmpty()) item { Hint("Searching… open X Omnicron on a computer on the same Wi-Fi or hotspot.", searching = true) }
-            items(available, key = { "a" + it.id }) { DeviceCard(it, node, tx, { renameTarget = it }, { revokeTarget = it }) }
+            items(available, key = { "a" + it.id }) { DeviceCard(it, node, tx, clipPeers[it.id], targets[it.id], { renameTarget = it }, { revokeTarget = it }, screens[it.id], { d, disp -> viewing = d.id to disp }) { d -> controlling = d.id } }
 
             item {
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -388,7 +430,7 @@ private fun ThisDeviceCard(local: LocalState, node: OmnicronNode, onStop: () -> 
                     Text("Allow new pairing requests", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     Text("Trusted devices can always connect", fontSize = 11.sp, color = Muted)
                 }
-                Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) })
+                Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) }, colors = xoSwitchColors())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { node.scan() }) { Text("Scan") }
@@ -498,7 +540,18 @@ private fun PairingCard(d: DeviceView, node: OmnicronNode) {
 }
 
 @Composable
-private fun DeviceCard(d: DeviceView, node: OmnicronNode, tx: TransferUi, onRename: () -> Unit, onRevoke: () -> Unit) {
+private fun DeviceCard(
+    d: DeviceView,
+    node: OmnicronNode,
+    tx: TransferUi,
+    clip: ClipboardPeer?,
+    target: ControlTarget?,
+    onRename: () -> Unit,
+    onRevoke: () -> Unit,
+    screen: ScreenTarget?,
+    onShowScreen: (DeviceView, DisplayInfo) -> Unit,
+    onControl: (DeviceView) -> Unit,
+) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -528,6 +581,9 @@ private fun DeviceCard(d: DeviceView, node: OmnicronNode, tx: TransferUi, onRena
                     DeviceStatus.AVAILABLE -> Button(onClick = { node.connectToDevice(d.id) }) { Text("Pair") }
                     DeviceStatus.CONNECTING, DeviceStatus.PAIRING -> Unit
                 }
+            }
+            if (d.trusted && d.status != DeviceStatus.PAIRING) {
+                PhoneFeatureSection(d, node, clip, target, screen, onSendClipboard = { tx.onSendClipboard(d) }, onControl = { onControl(d) }, onShowScreen = { onShowScreen(d, it) })
             }
         }
     }

@@ -10,6 +10,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import xo.core.NodeConfig
 import xo.core.OmnicronNode
 import xo.core.transfer.TransferEngine
+import xo.core.clipboard.ClipboardService
+import xo.core.remote.RemoteControlService
+import xo.core.screen.ScreenShareService
 import java.io.File
 
 class XoApp : Application() {
@@ -26,6 +29,15 @@ class XoApp : Application() {
     /** File transfers. Outlives a node restart: unfinished transfers continue on the next connection. */
     val transfers by lazy { TransferEngine(storageDir, fileAccess, AndroidTransferHistory(this), logger) }
 
+    val clipboardAccess by lazy { AndroidClipboard(this) }
+    val clipboard by lazy { ClipboardService(clipboardAccess, logger) }
+
+    /** This phone controls computers; it can't be controlled itself (no injector). */
+    val remote by lazy { RemoteControlService(injector = null, logger = logger) }
+
+    /** This phone shows computers' screens; it doesn't share its own (no screen source). */
+    val screen by lazy { ScreenShareService(source = null, logger = logger) }
+
     @Synchronized
     fun startNode(): OmnicronNode {
         _node.value?.let { if (it.running) return it }
@@ -38,6 +50,9 @@ class XoApp : Application() {
             logger = logger,
         )
         n.register(transfers)
+        n.register(clipboard)
+        n.register(remote)
+        n.register(screen)
         n.start()
         _node.value = n
         return n

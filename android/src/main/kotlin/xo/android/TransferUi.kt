@@ -52,6 +52,10 @@ class TransferUi(
     val onChooseDestination: () -> Unit,
     val onResetDestination: () -> Unit,
     val isCustomDestination: () -> Boolean,
+    val clipboard: xo.core.clipboard.ClipboardService,
+    val remote: xo.core.remote.RemoteControlService,
+    val screen: xo.core.screen.ScreenShareService,
+    val onSendClipboard: (xo.core.DeviceView) -> Unit,
 )
 
 @Composable

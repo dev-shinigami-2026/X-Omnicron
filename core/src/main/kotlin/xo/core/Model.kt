@@ -64,6 +64,8 @@ data class DeviceView(
     val connectionMethod: String?,
     /** Transport security of the live connection, e.g. "TLS 1.3 · TLS_AES_256_GCM_SHA384". */
     val security: String? = null,
+    /** Features the user here allowed this device to use (see [xo.core.service.Feature]). */
+    val permissions: Set<String> = emptySet(),
     val rttMs: Long?,
     val quality: LinkQuality?,
     val pairingCode: String?,

@@ -313,6 +313,18 @@ class OmnicronNode(
         refresh()
     }
 
+    /** Grants or withdraws a [xo.core.service.Feature] for a trusted device. Takes effect at once. */
+    fun setPermission(deviceId: String, feature: String, allowed: Boolean) {
+        if (trust.get(deviceId) == null) return
+        trust.update(deviceId) { if (allowed) it.copy(permissions = it.permissions + feature) else it.copy(permissions = it.permissions - feature) }
+        log("${if (allowed) "Allowed" else "Withdrew"} $feature for ${displayName(deviceId)}")
+        refresh()
+        background {
+            val s = sessions[deviceId]?.takeIf { !it.isClosed && it.state == DeviceStatus.CONNECTED } ?: return@background
+            services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allowed) } }
+        }
+    }
+
     fun setAcceptNewPairings(accept: Boolean) {
         settings = settings.copy(acceptNewPairings = accept)
         saveSettings()
@@ -518,6 +530,7 @@ class OmnicronNode(
             port = s?.peerPort?.takeIf { it > 0 } ?: b?.port ?: t?.lastPort?.takeIf { it > 0 },
             connectionMethod = s?.method,
             security = s?.ch?.security,
+            permissions = t?.permissions ?: emptySet(),
             rttMs = if (status == DeviceStatus.CONNECTED) s?.rtt else null,
             quality = if (status == DeviceStatus.CONNECTED) s?.rtt?.let(LinkQuality::fromRtt) else null,
             pairingCode = if (status == DeviceStatus.PAIRING) s?.ch?.pairingCode else null,
@@ -617,6 +630,7 @@ class OmnicronNode(
                 return !isClosed
             }
             override fun sendData(payload: ByteArray): Boolean = false // Replaced per service below.
+            override fun isAllowed(feature: String): Boolean = trust.get(this@Session.peerId)?.permissions?.contains(feature) == true
             override fun toString() = "link(${peerId.take(4)}@${createdAt})"
         }
 

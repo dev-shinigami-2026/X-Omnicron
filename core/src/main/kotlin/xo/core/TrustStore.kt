@@ -21,6 +21,8 @@ data class TrustedDevice(
     val lastSeen: Long = 0,
     val lastHost: String? = null,
     val lastPort: Int = 0,
+    /** Features this device may use here (see [xo.core.service.Feature]). Empty after pairing. */
+    val permissions: Set<String> = emptySet(),
 )
 
 /** Persistent list of paired devices. All writes are atomic (temp file + rename). */
