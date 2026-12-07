@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -65,9 +67,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-private val Accent = Color(0xFF7C9CFF)
-private val Warn = Color(0xFFFBBF24)
-private val Muted = Color(0xFF8B93A7)
 
 /**
  * The computer's screen, full screen and landscape: the phone as a second monitor.
@@ -231,29 +230,31 @@ fun ScreenViewer(
 
         session?.endedReason?.let { reason ->
             Column(
-                Modifier.align(Alignment.Center).clip(RoundedCornerShape(14.dp)).background(Color(0xE6151B2C)).padding(20.dp),
+                Modifier.align(Alignment.Center).clip(Xo.Card).background(Xo.Surface.copy(alpha = 0.92f)).padding(28.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Screen sharing ended", color = Warn, fontSize = 16.sp)
-                Text(reason.replaceFirstChar { it.uppercase() }, color = Color.White, fontSize = 13.sp)
+                Badge("Ended", Warn, Xo.Canvas)
+                Text("Screen sharing ended", style = Xo.Title)
+                Text(reason.replaceFirstChar { it.uppercase() }, style = Xo.Caption, color = Muted)
+                Spacer(Modifier.height(4.dp))
                 Button(onClick = onClose) { Text("Close") }
             }
         }
 
         if (showBar && session?.endedReason == null) {
             Row(
-                Modifier.align(Alignment.TopCenter).padding(top = 10.dp).clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xD9151B2C)).padding(horizontal = 6.dp),
+                Modifier.align(Alignment.TopCenter).padding(top = 12.dp).clip(Xo.Pill)
+                    .background(Xo.Surface.copy(alpha = 0.85f)).padding(start = 6.dp, end = 22.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onClose) { Text("✕ Close") }
-                Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-                    Text("$peerName · $displayName", color = Color.White, fontSize = 13.sp)
+                Button(onClick = onClose) { Text("Close") }
+                Column(Modifier.padding(start = 14.dp)) {
+                    Text("$peerName · $displayName", style = Xo.Label, color = Xo.Ink)
                     Text(
                         "${painter.fps} frames/s" + if (canTouch) " · tap, hold, drag, 2-finger scroll · 2-finger tap: this bar" else
                             " · view only (allow control on $peerName to use touch)",
-                        color = if (canTouch) Muted else Warn, fontSize = 11.sp,
+                        style = Xo.Caption.copy(fontSize = 12.sp), color = if (canTouch) Muted else Warn,
                     )
                 }
             }

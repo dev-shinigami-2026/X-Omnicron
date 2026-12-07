@@ -45,11 +45,6 @@ import java.nio.file.Path
 import javax.swing.JFileChooser
 import kotlin.io.path.isRegularFile
 
-private val Accent = Color(0xFF7C9CFF)
-private val Ok = Color(0xFF4ADE80)
-private val Warn = Color(0xFFFBBF24)
-private val Bad = Color(0xFFF87171)
-private val Muted = Color(0xFF8B93A7)
 
 // ---------------------------------------------------------------- picking
 
@@ -108,27 +103,24 @@ fun openFolder(dir: File) {
 @Composable
 fun TransferCard(v: TransferView, engine: TransferEngine) {
     val highlight = v.state == TransferState.INCOMING
-    Card(
-        colors = CardDefaults.cardColors(containerColor = if (highlight) Color(0xFF1C2440) else MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth().let { if (highlight) it.border(1.dp, Accent, RoundedCornerShape(12.dp)) else it },
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    XoCard(gap = 10.dp) {
+            if (highlight) Badge("Incoming")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (v.direction == Direction.SEND) "↑" else "↓",
-                    fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Accent,
+                    style = Xo.Heading, color = Muted,
                 )
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(v.title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(v.title, style = Xo.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
                         (if (v.direction == Direction.SEND) "To " else "From ") + v.peerName +
                             " · " + (if (v.isFolder) "folder, " else "") + "${v.fileCount} file${if (v.fileCount == 1) "" else "s"}" +
                             " · " + formatBytes(v.totalBytes),
-                        fontSize = 12.sp, color = Muted,
+                        style = Xo.Caption, color = Muted,
                     )
                 }
-                Text(stateLabel(v), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = stateColor(v.state))
+                Text(stateLabel(v), style = Xo.Label, color = stateColor(v.state))
             }
             if (v.state == TransferState.INCOMING) {
                 Text("${v.peerName} wants to send you ${v.title}. Saved to ${v.savedTo ?: engine.destinationLabel}.", fontSize = 13.sp)
@@ -136,9 +128,11 @@ fun TransferCard(v: TransferView, engine: TransferEngine) {
             if (v.state != TransferState.INCOMING && v.state != TransferState.DECLINED) {
                 LinearProgressIndicator(
                     progress = { v.progress },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(Xo.Pill),
                     color = stateColor(v.state),
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    trackColor = Xo.Elevated,
+                    drawStopIndicator = {},
+                    gapSize = 0.dp,
                 )
                 Text(progressLine(v), fontSize = 12.sp, color = Muted, fontFamily = FontFamily.Monospace)
             }
@@ -162,20 +156,19 @@ fun TransferCard(v: TransferView, engine: TransferEngine) {
                     OutlinedButton(onClick = { showInFolder(v.savedTo!!) }) { Text("Show in folder") }
                 }
             }
-        }
     }
 }
 
 @Composable
 fun HistoryRow(h: HistoryEntry) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surface).padding(12.dp),
+        Modifier.fillMaxWidth().clip(Xo.Field).background(Xo.Surface).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (h.direction == Direction.SEND) "↑" else "↓", color = Accent, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(10.dp))
+        Text(if (h.direction == Direction.SEND) "↑" else "↓", style = Xo.Title, color = Muted)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(h.title, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(h.title, style = Xo.Emphasis, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 (if (h.direction == Direction.SEND) "To " else "From ") + h.peerName +
                     " · ${h.fileCount} file${if (h.fileCount == 1) "" else "s"} · ${formatBytes(h.totalBytes)} · ${ago(h.finishedAt)}",
@@ -208,7 +201,8 @@ private fun stateLabel(v: TransferView): String = when (v.state) {
 
 internal fun stateColor(s: TransferState): Color = when (s) {
     TransferState.COMPLETED -> Ok
-    TransferState.ACTIVE, TransferState.OFFERED, TransferState.INCOMING, TransferState.QUEUED -> Accent
+    TransferState.ACTIVE, TransferState.QUEUED -> Xo.Ink
+    TransferState.OFFERED, TransferState.INCOMING -> Accent
     TransferState.PAUSED, TransferState.INTERRUPTED -> Warn
     TransferState.FAILED -> Bad
     TransferState.CANCELLED, TransferState.DECLINED -> Muted

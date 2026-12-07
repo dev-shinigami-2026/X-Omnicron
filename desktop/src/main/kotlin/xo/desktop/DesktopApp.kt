@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
 import xo.core.DeviceStatus
 import xo.core.DeviceView
 import xo.core.LocalState
@@ -73,27 +74,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
-
-private val Accent = Color(0xFF7C9CFF)
-private val Ok = Color(0xFF4ADE80)
-private val Warn = Color(0xFFFBBF24)
-private val Bad = Color(0xFFF87171)
-private val Muted = Color(0xFF8B93A7)
-
-private val XoColors: ColorScheme = darkColorScheme(
-    primary = Accent,
-    onPrimary = Color(0xFF0B1020),
-    background = Color(0xFF0B0E16),
-    surface = Color(0xFF121726),
-    surfaceVariant = Color(0xFF1A2033),
-    onSurface = Color(0xFFE6E9F2),
-    onSurfaceVariant = Color(0xFFB3BACB),
-    outline = Color(0xFF2A3147),
-    error = Bad,
-)
-
-@Composable
-fun XoTheme(content: @Composable () -> Unit) = MaterialTheme(colorScheme = XoColors, content = content)
 
 @Composable
 fun DesktopApp(
@@ -182,9 +162,9 @@ fun DesktopApp(
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
         Row(Modifier.fillMaxSize().padding(pad)) {
             Column(
-                Modifier.width(360.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface)
-                    .verticalScroll(rememberScrollState()).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                Modifier.width(380.dp).fillMaxHeight()
+                    .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 8.dp, top = 28.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Header()
                 ThisDevicePanel(local, node)
@@ -201,12 +181,11 @@ fun DesktopApp(
                     node.setPermission(v.peerId, Feature.SCREEN, false)
                     screen.stopViewer(v.peerId, "stopped on this computer")
                 }
-                Row(Modifier.padding(start = 24.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TabButton("Devices", tab == 0) { tab = 0 }
-                    TabButton(if (running > 0) "Transfers ($running)" else "Transfers", tab == 1) { tab = 1 }
-                    TabButton("History", tab == 2) { tab = 2 }
-                }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                PillTabs(
+                    listOf("Devices", if (running > 0) "Transfers · $running" else "Transfers", "History"),
+                    tab, { tab = it },
+                    Modifier.padding(start = 24.dp, top = 28.dp, bottom = 8.dp),
+                )
                 when (tab) {
                     0 -> DeviceList(devices, node, incoming, engine, ::send, Modifier.weight(1f)) { d -> FeatureRow(d, node, clipPeers[d.id], remote, screen) }
                     1 -> TransferList(transfers, engine, Modifier.weight(1f))
@@ -218,22 +197,11 @@ fun DesktopApp(
 }
 
 @Composable
-private fun TabButton(label: String, selected: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Text(
-            label, fontSize = 14.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            color = if (selected) Accent else Muted,
-        )
-    }
-}
-
-@Composable
 private fun ReceivePanel(receiveFolder: ReceiveFolder) {
     var folder by remember { mutableStateOf(receiveFolder.current) }
     Panel("Received files") {
-        Text(folder.absolutePath, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Accent)
-        Text("Files are never overwritten: a name that exists gets a number.", fontSize = 11.sp, color = Muted)
+        Text(folder.absolutePath, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Xo.Ink)
+        Text("Files are never overwritten: a name that exists gets a number.", style = Xo.Caption, color = Muted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 pickFolder("Save received files in", folder)?.let { receiveFolder.set(it); folder = it }
@@ -269,7 +237,7 @@ private fun HistoryList(engine: TransferEngine, version: Int, onCleared: () -> U
         if (entries.isEmpty()) {
             item { EmptyHint("Finished transfers are listed here.") }
         } else {
-            item { TextButton(onClick = { confirm = true }) { Text("Clear history", color = Bad) } }
+            item { OutlinedButton(onClick = { confirm = true }) { Text("Clear history", color = Bad) } }
         }
         items(entries, key = { it.id }) { HistoryRow(it) }
         item { Spacer(Modifier.height(24.dp)) }
@@ -280,7 +248,7 @@ private fun HistoryList(engine: TransferEngine, version: Int, onCleared: () -> U
             title = { Text("Clear transfer history?") },
             text = { Text("Removes the list of ${entries.size} finished transfers. Received files stay where they were saved.") },
             confirmButton = {
-                Button(onClick = { engine.clearHistory(); confirm = false; onCleared() }, colors = ButtonDefaults.buttonColors(containerColor = Bad)) {
+                Button(onClick = { engine.clearHistory(); confirm = false; onCleared() }, colors = dangerButtonColors()) {
                     Text("Clear")
                 }
             },
@@ -291,16 +259,16 @@ private fun HistoryList(engine: TransferEngine, version: Int, onCleared: () -> U
 
 @Composable
 private fun Header() {
-    Column {
-        Text("X Omnicron", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Accent)
-        Text("One Ecosystem. All Your Devices. Zero Internet Dependency.", fontSize = 12.sp, color = Muted)
+    Column(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("X Omnicron", style = Xo.Display, color = Xo.Ink)
+        Text("One ecosystem. All your devices. Zero internet dependency.", style = Xo.Body, color = Muted)
     }
 }
 
 @Composable
 private fun Panel(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title.uppercase(), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Muted, letterSpacing = 1.sp)
+    XoCard(gap = 10.dp) {
+        SectionLabel(title)
         content()
     }
 }
@@ -311,19 +279,18 @@ private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
     var draft by remember(local.name) { mutableStateOf(local.name) }
     Panel("This device") {
         if (editing) {
-            OutlinedTextField(draft, { draft = it }, singleLine = true, label = { Text("Device name") }, modifier = Modifier.fillMaxWidth())
+            XoField(draft, { draft = it }, Modifier.fillMaxWidth(), label = "Device name")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { node.setDeviceName(draft); editing = false }, enabled = draft.isNotBlank()) { Text("Save") }
                 TextButton(onClick = { draft = local.name; editing = false }) { Text("Cancel") }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(local.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(local.name, style = Xo.Heading, modifier = Modifier.weight(1f))
                 TextButton(onClick = { editing = true }) { Text("Rename") }
             }
         }
-        Text(local.os, color = Muted, fontSize = 13.sp)
-        Text("ID ${local.id}", fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = Muted)
+        Text("${local.os} · ID ${local.id}", style = Xo.Caption, color = Muted)
         StatusLine(
             if (local.listening) Ok else Bad,
             if (local.listening) "Listening on port ${local.port}" else "Not accepting connections",
@@ -340,8 +307,8 @@ private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Allow new pairing requests", fontSize = 14.sp)
-                Text("Trusted devices can always connect", fontSize = 11.sp, color = Muted)
+                Text("Allow new pairing requests", style = Xo.Emphasis)
+                Text("Trusted devices can always connect", style = Xo.Caption, color = Muted)
             }
             Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) }, colors = XoSwitchColors())
         }
@@ -352,12 +319,8 @@ private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
 private fun ConnectPanel(node: OmnicronNode) {
     var address by remember { mutableStateOf("") }
     Panel("Connect manually") {
-        Text("Use the IP address shown on the other device.", fontSize = 12.sp, color = Muted)
-        OutlinedTextField(
-            address, { address = it }, singleLine = true,
-            placeholder = { Text("192.168.1.20 or 192.168.1.20:47821") },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Text("Use the IP address shown on the other device.", style = Xo.Caption, color = Muted)
+        XoField(address, { address = it }, Modifier.fillMaxWidth(), placeholder = "192.168.1.20 or 192.168.1.20:47821")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { node.connectToAddress(address) }, enabled = address.isNotBlank()) { Text("Connect") }
             OutlinedButton(onClick = { node.scan() }) { Text("Scan network") }
@@ -375,18 +338,16 @@ private fun DiagnosticsPanel(local: LocalState) {
             )
         }
         local.interfaces.forEach { ni ->
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
-            ) {
-                Text(ni.kind, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                Text(ni.addresses.joinToString(), fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Accent)
-                Text(ni.displayName, fontSize = 11.sp, color = Muted)
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text(ni.kind, style = Xo.Emphasis)
+                Text(ni.addresses.joinToString(), fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Xo.Ink)
+                Text(ni.displayName, style = Xo.Caption, color = Muted)
             }
         }
         Text(
             "Not seeing your devices? Both must be on the same local network or hotspot. On Windows, allow X Omnicron " +
                 "through the firewall and set the Wi-Fi profile to Private. No internet connection is used or needed.",
-            fontSize = 11.sp, color = Muted,
+            style = Xo.Caption, color = Muted,
         )
     }
 }
@@ -396,7 +357,7 @@ private fun StatusLine(color: Color, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Dot(color)
         Spacer(Modifier.width(8.dp))
-        Text(text, fontSize = 13.sp)
+        Text(text, style = Xo.Body.copy(fontSize = 14.sp))
     }
 }
 
@@ -465,9 +426,9 @@ private fun DeviceList(
             title = { Text("Rename ${d.reportedName}") },
             text = {
                 Column {
-                    Text("This name is only used on this computer. Leave empty to use the device's own name.", fontSize = 13.sp, color = Muted)
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(alias, { alias = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("This name is only used on this computer. Leave empty to use the device's own name.", style = Xo.Caption, color = Muted)
+                    Spacer(Modifier.height(12.dp))
+                    XoField(alias, { alias = it }, Modifier.fillMaxWidth())
                 }
             },
             confirmButton = { Button(onClick = { node.setAlias(d.id, alias); renameTarget = null }) { Text("Save") } },
@@ -487,7 +448,7 @@ private fun DeviceList(
             confirmButton = {
                 Button(
                     onClick = { node.revoke(d.id); revokeTarget = null },
-                    colors = ButtonDefaults.buttonColors(containerColor = Bad),
+                    colors = dangerButtonColors(),
                 ) { Text("Remove device") }
             },
             dismissButton = { TextButton(onClick = { revokeTarget = null }) { Text("Cancel") } },
@@ -497,10 +458,10 @@ private fun DeviceList(
 
 @Composable
 private fun SectionTitle(title: String, count: Int) {
-    Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.width(8.dp))
-        Text("$count", fontSize = 13.sp, color = Muted)
+    Row(Modifier.padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
+        Text(title, style = Xo.Heading)
+        Spacer(Modifier.width(10.dp))
+        Text("$count", style = Xo.Heading, color = Xo.Faint)
     }
 }
 
@@ -511,36 +472,32 @@ private fun EmptyHint(text: String, searching: Boolean = false) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Muted)
             Spacer(Modifier.width(10.dp))
         }
-        Text(text, color = Muted, fontSize = 13.sp)
+        Text(text, color = Muted, style = Xo.Body.copy(fontSize = 14.sp))
     }
 }
 
 @Composable
 private fun PairingCard(d: DeviceView, node: OmnicronNode) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1C2440)),
-        modifier = Modifier.fillMaxWidth().border(1.dp, Accent, RoundedCornerShape(12.dp)),
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                if (d.incoming) "${d.name} wants to pair with this computer" else "Pairing with ${d.name}",
-                fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-            )
-            Text("${d.os} · ${d.host ?: ""} · ID ${d.id}", fontSize = 12.sp, color = Muted)
-            Text("Check that the other device shows the same code:", fontSize = 13.sp)
-            Text(
-                d.pairingCode?.let { it.substring(0, 3) + " " + it.substring(3) } ?: "------",
-                fontFamily = FontFamily.Monospace, fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Accent,
-            )
-            when {
-                d.localAccepted && !d.remoteAccepted -> Text("Confirmed here. Waiting for confirmation on ${d.name}…", color = Warn, fontSize = 13.sp)
-                !d.localAccepted && d.remoteAccepted -> Text("${d.name} has confirmed. Confirm here if the codes match.", color = Ok, fontSize = 13.sp)
-                else -> Unit
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { node.acceptPairing(d.id) }, enabled = !d.localAccepted) { Text("Codes match · Pair") }
-                OutlinedButton(onClick = { node.rejectPairing(d.id) }) { Text("Reject") }
-            }
+    XoCard {
+        Badge(if (d.incoming) "Pairing request" else "Pairing")
+        Text(
+            if (d.incoming) "${d.name} wants to pair with this computer" else "Pairing with ${d.name}",
+            style = Xo.Heading,
+        )
+        Text("${d.os} · ${d.host ?: ""} · ID ${d.id}", style = Xo.Caption, color = Muted)
+        Text("Check that the other device shows the same code:", style = Xo.Body)
+        Text(
+            d.pairingCode?.let { it.substring(0, 3) + " " + it.substring(3) } ?: "------",
+            style = Xo.Display.copy(fontSize = 64.sp, lineHeight = 64.sp, letterSpacing = 0.04.em), color = Xo.Ink,
+        )
+        when {
+            d.localAccepted && !d.remoteAccepted -> Text("Confirmed here. Waiting for confirmation on ${d.name}…", color = Warn, style = Xo.Body)
+            !d.localAccepted && d.remoteAccepted -> Text("${d.name} has confirmed. Confirm here if the codes match.", color = Ok, style = Xo.Body)
+            else -> Unit
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { node.acceptPairing(d.id) }, enabled = !d.localAccepted) { Text("Codes match · Pair") }
+            OutlinedButton(onClick = { node.rejectPairing(d.id) }) { Text("Reject") }
         }
     }
 }
@@ -554,56 +511,55 @@ private fun DeviceCard(
     onSend: (DeviceView, Boolean) -> Unit,
     featureRow: @Composable (DeviceView) -> Unit,
 ) {
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-      Column {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+    XoCard(gap = 0.dp) {
+        // Name and details first, at full width; the actions wrap underneath so nothing gets squeezed.
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Dot(statusColor(d), 12)
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(d.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    if (d.alias != null) Text("  (${d.reportedName})", fontSize = 12.sp, color = Muted)
+            Text(d.name, style = Xo.Heading)
+            if (d.alias != null) Text("  ${d.reportedName}", style = Xo.Caption, color = Muted)
+            Spacer(Modifier.weight(1f))
+            if (d.status == DeviceStatus.CONNECTING) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Xo.Ink)
+        }
+        Column(Modifier.padding(start = 26.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(
+                listOfNotNull(d.os, d.host?.let { h -> d.port?.let { "$h:$it" } ?: h }).joinToString(" · "),
+                style = Xo.Caption, color = Muted,
+            )
+            Text(statusText(d), style = Xo.Caption, color = statusColor(d).let { if (it == Xo.Faint) Muted else it })
+            d.security?.takeIf { d.status == DeviceStatus.CONNECTED }?.let { Text("Encrypted · $it", style = Xo.Caption, color = Muted) }
+            d.error?.takeIf { d.status != DeviceStatus.CONNECTED }?.let { Text(it, style = Xo.Caption, color = Bad) }
+        }
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.padding(start = 26.dp, top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (d.status) {
+                DeviceStatus.CONNECTED -> {
+                    Button(onClick = { onSend(d, false) }) { Text("Send files") }
+                    OutlinedButton(onClick = { onSend(d, true) }) { Text("Send folder") }
+                    OutlinedButton(onClick = { node.disconnect(d.id) }) { Text("Disconnect") }
+                    TextButton(onClick = onRename) { Text("Rename") }
+                    TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
                 }
-                Text(
-                    listOfNotNull(d.os, d.host?.let { h -> d.port?.let { "$h:$it" } ?: h }).joinToString(" · "),
-                    fontSize = 12.sp, color = Muted,
-                )
-                Text(statusText(d), fontSize = 12.sp, color = statusColor(d))
-                d.security?.takeIf { d.status == DeviceStatus.CONNECTED }?.let { Text("Encrypted: $it", fontSize = 11.sp, color = Muted) }
-                d.error?.takeIf { d.status != DeviceStatus.CONNECTED }?.let { Text(it, fontSize = 12.sp, color = Bad) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                when (d.status) {
-                    DeviceStatus.CONNECTED -> {
-                        Button(onClick = { onSend(d, false) }) { Text("Send files") }
-                        OutlinedButton(onClick = { onSend(d, true) }) { Text("Send folder") }
-                        OutlinedButton(onClick = { node.disconnect(d.id) }) { Text("Disconnect") }
-                        TextButton(onClick = onRename) { Text("Rename") }
-                        TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
-                    }
-                    DeviceStatus.CONNECTING -> CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    DeviceStatus.DISCONNECTED -> {
-                        Button(onClick = { node.connectToDevice(d.id) }, enabled = d.canConnect) { Text("Reconnect") }
-                        TextButton(onClick = onRename) { Text("Rename") }
-                        TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
-                    }
-                    DeviceStatus.AVAILABLE -> Button(onClick = { node.connectToDevice(d.id) }) { Text("Pair") }
-                    DeviceStatus.PAIRING -> Unit
+                DeviceStatus.DISCONNECTED -> {
+                    Button(onClick = { node.connectToDevice(d.id) }, enabled = d.canConnect) { Text("Reconnect") }
+                    TextButton(onClick = onRename) { Text("Rename") }
+                    TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
                 }
+                DeviceStatus.AVAILABLE -> Button(onClick = { node.connectToDevice(d.id) }) { Text("Pair") }
+                DeviceStatus.CONNECTING, DeviceStatus.PAIRING -> Unit
             }
         }
         if (d.trusted && d.status != DeviceStatus.PAIRING) featureRow(d)
-      }
     }
 }
 
 private fun statusColor(d: DeviceView): Color = when (d.status) {
     DeviceStatus.CONNECTED -> Ok
     DeviceStatus.PAIRING, DeviceStatus.CONNECTING -> Warn
-    DeviceStatus.DISCONNECTED -> if (d.nearby) Accent else Muted
+    DeviceStatus.DISCONNECTED -> if (d.nearby) Accent else Xo.Faint
     DeviceStatus.AVAILABLE -> Accent
 }
 

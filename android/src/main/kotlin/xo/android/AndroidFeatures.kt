@@ -71,10 +71,6 @@ import xo.core.service.Feature
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private val Accent = Color(0xFF7C9CFF)
-private val Ok = Color(0xFF4ADE80)
-private val Warn = Color(0xFFFBBF24)
-private val Muted = Color(0xFF8B93A7)
 
 /**
  * The phone's clipboard. Android only lets the app read it while the app is on screen, so it
@@ -103,16 +99,6 @@ class AndroidClipboard(private val context: Context) : ClipboardAccess {
     }
 }
 
-/** Switches that stay clearly visible when off on the dark cards. */
-@Composable
-fun xoSwitchColors() = androidx.compose.material3.SwitchDefaults.colors(
-    checkedThumbColor = Color(0xFF0B1020),
-    checkedTrackColor = Accent,
-    uncheckedThumbColor = Color(0xFFB3BACB),
-    uncheckedTrackColor = Color(0xFF2A3147),
-    uncheckedBorderColor = Muted,
-)
-
 /** Clipboard and remote-control controls on a trusted device's card. */
 @Composable
 fun PhoneFeatureSection(
@@ -125,11 +111,12 @@ fun PhoneFeatureSection(
     onControl: () -> Unit,
     onShowScreen: (DisplayInfo) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        androidx.compose.material3.HorizontalDivider(color = Xo.Border)
         val clipOn = Feature.CLIPBOARD in d.permissions
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Share clipboard", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                Text("Share clipboard", style = Xo.Emphasis)
                 Text(
                     when {
                         !clipOn -> "Off"
@@ -138,24 +125,25 @@ fun PhoneFeatureSection(
                         clip?.active == true -> "Active · copy here, then open this app (Android only shares the clipboard while the app is open)"
                         else -> "On"
                     },
-                    fontSize = 11.sp, color = if (clip?.active == true && clipOn) Ok else Muted,
+                    style = Xo.Caption, color = if (clip?.active == true && clipOn) Ok else Muted,
                 )
             }
-            Switch(clipOn, onCheckedChange = { node.setPermission(d.id, Feature.CLIPBOARD, it) }, colors = xoSwitchColors())
+            Spacer(Modifier.width(12.dp))
+            Switch(clipOn, onCheckedChange = { node.setPermission(d.id, Feature.CLIPBOARD, it) }, colors = XoSwitchColors())
         }
         if (d.status == DeviceStatus.CONNECTED) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (clipOn && clip?.active == true) OutlinedButton(onClick = onSendClipboard) { Text("Send clipboard") }
                 when {
                     target?.usable == true -> Button(onClick = onControl) { Text("Control ${d.name}") }
                     target != null && target.unavailableReason == null ->
-                        Text("To control ${d.name} from this phone, turn on \"Allow this phone to control this computer\" on ${d.name}.", fontSize = 11.sp, color = Muted)
+                        Text("To control ${d.name} from this phone, turn on \"Allow this phone to control this computer\" on ${d.name}.", style = Xo.Caption, color = Muted)
                     else -> Unit
                 }
             }
             // Second monitor: one button per display of the computer (a virtual display = extended mode).
             when {
-                screen?.usable == true -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                screen?.usable == true -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (disp in screen.displays) {
                         Button(onClick = { onShowScreen(disp) }) {
                             Text(if (disp.virtual) "Extend: ${disp.name}" else if (screen.displays.size == 1) "Show ${d.name}'s screen" else "Show ${disp.name}")
@@ -163,7 +151,7 @@ fun PhoneFeatureSection(
                     }
                 }
                 screen != null && screen.unavailableReason == null ->
-                    Text("To use this phone as a screen for ${d.name}, turn on \"Let … see this screen\" for this phone on ${d.name}.", fontSize = 11.sp, color = Muted)
+                    Text("To use this phone as a screen for ${d.name}, turn on \"Let … see this screen\" for this phone on ${d.name}.", style = Xo.Caption, color = Muted)
                 else -> Unit
             }
         }
@@ -184,25 +172,26 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
     val usable = target?.usable == true
 
     Column(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding().imePadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose) { Text("← Back") }
+            OutlinedButton(onClick = onClose) { Text("Back") }
+            Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text("Controlling $peerName", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                Text("Controlling $peerName", style = Xo.Title)
                 Text(
                     if (usable) "Move: 1 finger · Click: tap · Right-click: 2-finger tap · Scroll: 2 fingers · Drag: hold, then move" else
                         "$peerName is not accepting control right now (disconnected, or permission turned off there).",
-                    fontSize = 11.sp, color = if (usable) Muted else Warn,
+                    style = Xo.Caption.copy(fontSize = 12.sp), color = if (usable) Muted else Warn,
                 )
             }
         }
 
         // The pad.
         Box(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF151B2C)).border(1.dp, if (usable) Accent.copy(alpha = 0.5f) else Muted, RoundedCornerShape(18.dp))
+            Modifier.fillMaxWidth().weight(1f).clip(Xo.Card)
+                .background(Xo.Surface).border(1.dp, if (usable) Xo.Border else Xo.Faint, Xo.Card)
                 .pointerInput(peerId, usable) {
                     if (!usable) return@pointerInput
                     awaitEachGesture {
@@ -275,7 +264,7 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
                 },
             contentAlignment = Alignment.Center,
         ) {
-            Text(if (usable) "Touchpad" else "Not available", color = Muted.copy(alpha = 0.5f), fontSize = 14.sp)
+            Text(if (usable) "Touchpad" else "Not available", style = Xo.Label, color = Xo.Faint)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -283,7 +272,7 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
             OutlinedButton(onClick = { remote.click(peerId, MouseButton.RIGHT) }, enabled = usable, modifier = Modifier.weight(1f)) { Text("Right click") }
         }
 
-        OutlinedTextField(
+        androidx.compose.material3.TextField(
             value = typed,
             onValueChange = { v ->
                 // Live typing: send what was added, backspace what was removed.
@@ -305,6 +294,8 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { remote.press(peerId, "enter"); typed = TextFieldValue("") }),
             modifier = Modifier.fillMaxWidth(),
+            shape = Xo.Field,
+            colors = xoFieldColors(),
         )
 
         Column(Modifier.height(150.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -319,13 +310,16 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 shortcuts.forEach { (label, keys) ->
-                    OutlinedButton(onClick = { remote.press(peerId, *keys.toTypedArray()) }, enabled = usable) { Text(label, fontSize = 12.sp) }
+                    OutlinedButton(onClick = { remote.press(peerId, *keys.toTypedArray()) }, enabled = usable) { Text(label, style = Xo.Label) }
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Pointer speed", fontSize = 12.sp, color = Muted)
+                Text("Pointer speed", style = Xo.Caption, color = Muted)
                 Spacer(Modifier.width(10.dp))
-                Slider(sensitivity, { sensitivity = it }, valueRange = 0.6f..3.5f, modifier = Modifier.weight(1f))
+                Slider(
+                    sensitivity, { sensitivity = it }, valueRange = 0.6f..3.5f, modifier = Modifier.weight(1f),
+                    colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = Xo.Ink, activeTrackColor = Xo.Ink, inactiveTrackColor = Xo.Elevated),
+                )
             }
         }
     }
