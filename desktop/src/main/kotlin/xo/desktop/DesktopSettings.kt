@@ -1,0 +1,70 @@
+package xo.desktop
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import xo.core.UiScale
+import java.io.File
+import java.util.Properties
+
+/**
+ * This computer's app preferences, saved in ui.properties next to the device identity and
+ * restored at start. Changing one updates the interface at once (Compose state).
+ * The interface scale only affects X Omnicron, never Windows' own display scaling.
+ */
+class DesktopSettings(dataDir: File) {
+    private val file = File(dataDir, "ui.properties")
+    private val props = Properties().apply { if (file.isFile) runCatching { file.inputStream().use { load(it) } } }
+
+    var scalePreset by mutableStateOf(UiScale.of(props.getProperty("scale.preset")))
+        private set
+    var customScale by mutableStateOf(props.getProperty("scale.custom")?.toFloatOrNull()?.coerceIn(UiScale.MIN, UiScale.MAX) ?: 1f)
+        private set
+    /** Capture with the GPU (DXGI desktop duplication) when the computer supports it. */
+    var gpuCapture by mutableStateOf(props.getProperty("capture.gpu")?.toBooleanStrictOrNull() ?: true)
+        private set
+
+    var theme by mutableStateOf(xo.core.ThemeChoice.of(props.getProperty("theme")))
+        private set
+    var accent by mutableStateOf(xo.core.AccentChoice.of(props.getProperty("accent")))
+        private set
+    /** Set up USB connections to phones automatically (needs Android platform tools). */
+    var usbBridge by mutableStateOf(props.getProperty("usb.bridge")?.toBooleanStrictOrNull() ?: true)
+        private set
+
+    fun changeTheme(t: xo.core.ThemeChoice) { theme = t; save() }
+    fun changeAccent(a: xo.core.AccentChoice) { accent = a; save() }
+    fun changeUsbBridge(on: Boolean) { usbBridge = on; save() }
+
+    val scale: Float get() = if (scalePreset == UiScale.CUSTOM) customScale else scalePreset.scale
+
+    fun choosePreset(preset: UiScale) {
+        if (preset == UiScale.CUSTOM && scalePreset != UiScale.CUSTOM) customScale = scale
+        scalePreset = preset
+        save()
+    }
+
+    fun changeCustomScale(value: Float) {
+        customScale = value.coerceIn(UiScale.MIN, UiScale.MAX)
+        scalePreset = UiScale.CUSTOM
+        save()
+    }
+
+    fun changeGpu(on: Boolean) {
+        gpuCapture = on
+        save()
+    }
+
+    private fun save() {
+        props.setProperty("scale.preset", scalePreset.id)
+        props.setProperty("scale.custom", customScale.toString())
+        props.setProperty("capture.gpu", gpuCapture.toString())
+        props.setProperty("theme", theme.id)
+        props.setProperty("accent", accent.id)
+        props.setProperty("usb.bridge", usbBridge.toString())
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.outputStream().use { props.store(it, "X Omnicron interface settings") }
+        }
+    }
+}

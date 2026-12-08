@@ -23,7 +23,22 @@ data class TrustedDevice(
     val lastPort: Int = 0,
     /** Features this device may use here (see [xo.core.service.Feature]). Empty after pairing. */
     val permissions: Set<String> = emptySet(),
-)
+    /** The user's choice per feature (an [Access] name). Features missing here: see [accessOf]. */
+    val access: Map<String, String> = emptyMap(),
+    /** Details the device shared about itself (model, screen...), when it chose to share them. */
+    val details: DeviceDetails? = null,
+    /** When the user last changed a permission. */
+    val permissionsChangedAt: Long? = null,
+) {
+    /** The effective choice for [feature], with older lists ([permissions]) and defaults filled in. */
+    fun accessOf(feature: String): xo.core.service.Access {
+        xo.core.service.Access.of(access[feature])?.let { return it }
+        if (feature in permissions) return xo.core.service.Access.ALLOWED
+        // The keyboard used to be part of remote control: keep what the user chose then.
+        if (feature == xo.core.service.Feature.KEYBOARD) return accessOf(xo.core.service.Feature.REMOTE_CONTROL)
+        return xo.core.service.Feature.default(feature)
+    }
+}
 
 /** Persistent list of paired devices. All writes are atomic (temp file + rename). */
 class TrustStore(private val file: File) {

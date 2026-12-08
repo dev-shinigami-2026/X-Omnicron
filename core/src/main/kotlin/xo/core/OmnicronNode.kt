@@ -77,8 +77,23 @@ class OmnicronNode(
     private val settingsFile = File(storageDir, "settings.json")
     @Volatile private var settings: NodeSettings = loadSettings(defaultName)
 
+    /** The optional connection password other devices must know to pair with this one. */
+    val password = xo.core.security.ConnectionPassword(File(storageDir, "connection-password.json"), config.protector)
+    /** Connection history and security events, kept only on this device. */
+    val securityLog = xo.core.security.SecurityLog(File(storageDir, "security-log.jsonl"))
+    private val revokedFile = File(storageDir, "revoked-devices.txt")
+    private val revoked: MutableSet<String> = ConcurrentHashMap.newKeySet<String>().apply {
+        runCatching { if (revokedFile.isFile) addAll(revokedFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }) }
+    }
+
     private val sessions = ConcurrentHashMap<String, Session>()
     private val discovered = ConcurrentHashMap<String, Beacon>()
+    /** Devices found through a USB tunnel (see [NodeConfig.tunnelPorts]). Preferred over Wi-Fi. */
+    private val usbBeacons = ConcurrentHashMap<String, Beacon>()
+    private val probing = AtomicBoolean(false)
+    @Volatile private var lastProbe = 0L
+    private val lastUsbUpgrade = ConcurrentHashMap<String, Long>()
+    @Volatile private var lastPrune = 0L
     /** Keys: device ID, or "host:port" for manual connections to an unknown device. */
     private val connecting = ConcurrentHashMap<String, Long>()
     /** Devices the user (on either side) explicitly disconnected: no auto-reconnect until asked. */
@@ -213,7 +228,7 @@ class OmnicronNode(
     fun connectToDevice(deviceId: String) {
         suppressed.remove(deviceId)
         lastErrors.remove(deviceId)
-        val b = discovered[deviceId]
+        val b = usbBeacons[deviceId] ?: discovered[deviceId]
         val t = trust.get(deviceId)
         when {
             b != null -> connect(b.host, b.port, deviceId, auto = false)
@@ -222,8 +237,11 @@ class OmnicronNode(
         }
     }
 
-    /** Connect to "host" or "host:port" typed by the user. */
-    fun connectToAddress(input: String) {
+    /**
+     * Connects to "host" or "host:port". Not offered to users (devices are found automatically);
+     * kept for tests and diagnostics.
+     */
+    internal fun connectToAddress(input: String) {
         val text = input.trim()
         if (text.isEmpty()) return emit(NodeEvent.Error("Enter an IP address, e.g. 192.168.1.20"))
         val host: String
@@ -253,8 +271,149 @@ class OmnicronNode(
 
     fun rejectPairing(deviceId: String) = background {
         sessions[deviceId]?.let {
+            securityLog.append(xo.core.security.EventKind.PAIRING_DECLINED, it.peerId, it.peerName, it.peerOs, method = it.method, detail = "Declined on this device")
             it.sendControl("pair_reject")
             it.close("Pairing declined")
+        }
+    }
+
+    /**
+     * Answers another device's connection password request. The password is turned into a
+     * one-time proof here and never sent.
+     */
+    fun submitPassword(deviceId: String, password: CharArray) = background {
+        val s = sessions[deviceId]
+        val c = s?.pwChallenge
+        if (s == null || c == null) {
+            password.fill(' ')
+            emit(NodeEvent.Error("That pairing request is no longer active. Start pairing again."))
+            return@background
+        }
+        val key = xo.core.security.ConnectionPassword.derive(password, c.salt, c.iterations)
+        password.fill(' ')
+        val proof = xo.core.security.ConnectionPassword.proof(key, c.nonce, s.ch.binding)
+        s.pwSubmitted = true
+        refresh()
+        s.sendControl("pw_proof") { put("proof", Crypto.b64(proof)) }
+    }
+
+    /** Turns the connection password on, or replaces it. */
+    fun setPassword(newPassword: CharArray): Boolean {
+        val had = password.enabled
+        return try {
+            password.set(newPassword)
+            securityLog.append(if (had) xo.core.security.EventKind.PASSWORD_CHANGED else xo.core.security.EventKind.PASSWORD_SET)
+            refreshLocal()
+            true
+        } catch (e: IllegalArgumentException) {
+            emit(NodeEvent.Error(e.message ?: "Password not accepted"))
+            false
+        } finally {
+            newPassword.fill(' ')
+        }
+    }
+
+    /** Changes the password after checking the current one. */
+    fun changePassword(current: CharArray, newPassword: CharArray): Boolean {
+        val ok = password.matches(current)
+        current.fill(' ')
+        if (!ok) {
+            newPassword.fill(' ')
+            emit(NodeEvent.Error("The current password isn't right"))
+            return false
+        }
+        return setPassword(newPassword)
+    }
+
+    /**
+     * Turns the password off. With [current] it is checked first; without (forgotten password)
+     * the user at this device resets it, which is recorded.
+     */
+    fun removePassword(current: CharArray?): Boolean {
+        if (current != null) {
+            val ok = password.matches(current)
+            current.fill(' ')
+            if (!ok) {
+                emit(NodeEvent.Error("The current password isn't right"))
+                return false
+            }
+        }
+        password.remove()
+        securityLog.append(xo.core.security.EventKind.PASSWORD_REMOVED, detail = if (current == null) "Reset on this device (forgotten password)" else null)
+        refreshLocal()
+        return true
+    }
+
+    fun setShareDetails(share: Boolean) {
+        settings = settings.copy(shareDetails = share)
+        saveSettings()
+        refreshLocal()
+        background { sessions.values.filter { it.state == DeviceStatus.CONNECTED }.forEach { it.sendDetails() } }
+    }
+
+    fun setHistoryDays(days: Int) {
+        settings = settings.copy(historyDays = days.coerceAtLeast(0))
+        saveSettings()
+        refreshLocal()
+        pruneHistory(force = true)
+    }
+
+    fun clearHistory() {
+        securityLog.clear()
+    }
+
+    private fun pruneHistory(force: Boolean = false) {
+        val now = now()
+        if (!force && now - lastPrune < 3_600_000L) return
+        lastPrune = now
+        val days = settings.historyDays
+        if (days > 0) securityLog.prune(days * 86_400_000L, now)
+    }
+
+    /** Session IDs that are open right now (for the history view). */
+    fun liveSessionIds(): Set<String> = sessions.values.filter { !it.isClosed && it.state == DeviceStatus.CONNECTED }.map { it.sessionId }.toSet()
+
+    /** Ends every connection at once. Devices don't reconnect until the user connects again. */
+    fun disconnectAll() {
+        val open = sessions.values.filter { !it.isClosed }
+        open.forEach { suppressed.add(it.peerId) }
+        securityLog.append(xo.core.security.EventKind.DISCONNECT_ALL, detail = "${open.size} device(s)")
+        background {
+            open.forEach { it.close("Disconnected all devices", notifyReason = "user") }
+            refresh()
+        }
+    }
+
+    /** Pauses or resumes a session: while paused every feature is refused, but the connection stays. */
+    fun suspendSession(deviceId: String, suspend: Boolean) = background {
+        val s = sessions[deviceId]?.takeIf { !it.isClosed && it.state == DeviceStatus.CONNECTED } ?: return@background
+        if (s.suspended == suspend) return@background
+        s.suspended = suspend
+        securityLog.append(
+            if (suspend) xo.core.security.EventKind.SESSION_SUSPENDED else xo.core.security.EventKind.SESSION_RESUMED,
+            s.peerId, displayName(s.peerId), sessionId = s.sessionId,
+        )
+        refresh()
+        for (f in xo.core.service.Feature.ALL) {
+            val allowed = s.link.isAllowed(f)
+            services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), f, allowed) } }
+        }
+    }
+
+    /**
+     * Answers an "ask every time" request. [remember]: make the answer the permanent setting;
+     * otherwise it applies to this connection only.
+     */
+    fun answerAccess(deviceId: String, feature: String, allow: Boolean, remember: Boolean = false) {
+        if (remember) {
+            setAccess(deviceId, feature, if (allow) xo.core.service.Access.ALLOWED else xo.core.service.Access.BLOCKED)
+        }
+        background {
+            val s = sessions[deviceId]?.takeIf { !it.isClosed } ?: return@background
+            s.asked -= feature
+            if (allow) s.grants += feature else s.denied += feature
+            refresh()
+            if (!remember) services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allow) } }
         }
     }
 
@@ -271,6 +430,9 @@ class OmnicronNode(
     fun revoke(deviceId: String) {
         val name = displayName(deviceId)
         trust.remove(deviceId)
+        revoked += deviceId
+        saveRevoked()
+        securityLog.append(xo.core.security.EventKind.REVOKED, deviceId, name, detail = "Removed from trusted devices; its access ended")
         suppressed.remove(deviceId)
         lastErrors.remove(deviceId)
         background {
@@ -309,18 +471,45 @@ class OmnicronNode(
 
     /** Local nickname for a trusted device (not sent to the device). */
     fun setAlias(deviceId: String, alias: String?) {
+        val before = displayName(deviceId)
         trust.update(deviceId) { it.copy(alias = alias?.trim()?.take(64)?.ifEmpty { null }) }
+        val after = displayName(deviceId)
+        if (after != before) securityLog.append(xo.core.security.EventKind.RENAMED, deviceId, after, detail = "Was \"$before\"")
         refresh()
     }
 
     /** Grants or withdraws a [xo.core.service.Feature] for a trusted device. Takes effect at once. */
-    fun setPermission(deviceId: String, feature: String, allowed: Boolean) {
-        if (trust.get(deviceId) == null) return
-        trust.update(deviceId) { if (allowed) it.copy(permissions = it.permissions + feature) else it.copy(permissions = it.permissions - feature) }
-        log("${if (allowed) "Allowed" else "Withdrew"} $feature for ${displayName(deviceId)}")
+    fun setPermission(deviceId: String, feature: String, allowed: Boolean) =
+        setAccess(deviceId, feature, if (allowed) xo.core.service.Access.ALLOWED else xo.core.service.Access.BLOCKED)
+
+    /** Sets a feature to allowed, ask every time, or blocked for a trusted device. Takes effect at once. */
+    fun setAccess(deviceId: String, feature: String, access: xo.core.service.Access) {
+        val t = trust.get(deviceId) ?: return
+        val before = t.accessOf(feature)
+        if (before == access) return
+        trust.update(deviceId) {
+            it.copy(
+                access = it.access + (feature to access.name),
+                permissions = if (access == xo.core.service.Access.ALLOWED) it.permissions + feature else it.permissions - feature,
+                permissionsChangedAt = now(),
+            )
+        }
+        val name = displayName(deviceId)
+        securityLog.append(
+            xo.core.security.EventKind.PERMISSION_CHANGED, deviceId, name,
+            detail = "${xo.core.service.Feature.shortLabel(feature)}: ${before.label} → ${access.label}",
+        )
+        log("${xo.core.service.Feature.shortLabel(feature)} for $name: ${access.label}")
+        // A new choice replaces answers given for this connection (at once, before any new request).
+        sessions[deviceId]?.let { s ->
+            s.grants -= feature
+            s.denied -= feature
+            s.asked -= feature
+        }
         refresh()
         background {
             val s = sessions[deviceId]?.takeIf { !it.isClosed && it.state == DeviceStatus.CONNECTED } ?: return@background
+            val allowed = s.link.isAllowed(feature)
             services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allowed) } }
         }
     }
@@ -339,9 +528,10 @@ class OmnicronNode(
 
     // ------------------------------------------------------------------ connections
 
-    private fun connect(host: String, port: Int, expectedId: String?, auto: Boolean) {
-        val key = expectedId ?: "$host:$port"
-        if (expectedId != null && sessions[expectedId]?.isClosed == false) return
+    /** [replace]: connect even though a session exists (moving a Wi-Fi connection to USB). */
+    private fun connect(host: String, port: Int, expectedId: String?, auto: Boolean, replace: Boolean = false) {
+        val key = if (replace) "usb:$expectedId" else expectedId ?: "$host:$port"
+        if (!replace && expectedId != null && sessions[expectedId]?.isClosed == false) return
         if (connecting.putIfAbsent(key, now()) != null) return
         refresh()
         scope.launch {
@@ -372,7 +562,8 @@ class OmnicronNode(
                 attach(ch, host, inbound = false)
             } catch (e: Throwable) {
                 val msg = e.message ?: e.javaClass.simpleName
-                if (expectedId != null) lastErrors[expectedId] = msg
+                if (expectedId != null && !replace) lastErrors[expectedId] = msg
+                if (isLoopback(host)) usbBeacons.values.removeIf { it.port == port }
                 if (auto) log("Auto-reconnect to $key failed: $msg") else emit(NodeEvent.Error(msg))
             } finally {
                 connecting.remove(key)
@@ -399,6 +590,11 @@ class OmnicronNode(
         val remote = sock.inetAddress?.hostAddress ?: "?"
         try {
             val ch = SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = false, tls = tls)
+            if (ch.peerProbe) {
+                // A phone looking through its USB tunnel for who is there: it has what it wanted.
+                ch.close()
+                return
+            }
             attach(ch, remote, inbound = true)
         } catch (e: Throwable) {
             // Throwable, not Exception: whatever goes wrong, the peer must not be left hanging.
@@ -435,6 +631,13 @@ class OmnicronNode(
         // Outside the lock (it does network I/O). The "replaced" bye tells the peer this was a
         // duplicate link, not a lost connection, so it doesn't report a false disconnect.
         replaced?.close("Replaced by a newer connection", notifyReason = "replaced", silent = true)
+        if (peerId in revoked && trust.get(peerId) == null) {
+            securityLog.append(
+                xo.core.security.EventKind.REVOKED_RETURNED, peerId, ch.peerName, ch.peerOs, method = session.method,
+                detail = "It must be approved again before it can do anything",
+            )
+            emit(NodeEvent.SecurityAlert("${ch.peerName}, which you removed from trusted devices, is trying to connect again"))
+        }
         // Someone (on either side) deliberately connected, so resume normal auto-reconnect.
         suppressed.remove(peerId)
         firstSeenUnconnected.remove(peerId)
@@ -459,20 +662,82 @@ class OmnicronNode(
     private fun tick() {
         val now = now()
         discovered.entries.removeIf { now - it.value.seenAt > config.beaconExpiryMs }
+        usbBeacons.entries.removeIf { now - it.value.seenAt > config.beaconExpiryMs }
         for (s in sessions.values.toList()) s.tick(now)
+        probeTunnels(now)
         if (config.autoReconnect) autoReconnect(now)
         if (now - lastLocalRefresh > 10_000) refreshLocal()
+        pruneHistory()
         refresh()
+    }
+
+    private fun isLoopback(host: String?) =
+        host != null && runCatching { java.net.InetAddress.getByName(host).isLoopbackAddress }.getOrDefault(false)
+
+    /**
+     * USB discovery for phones: adb reverse makes the computer reachable at 127.0.0.1 on the
+     * phone. The tunnel carries only TCP, so instead of a broadcast beacon the phone opens a
+     * short "probe" handshake that tells it who is at the other end, then closes.
+     */
+    private fun probeTunnels(now: Long) {
+        if (config.tunnelPorts.isEmpty() || now - lastProbe < config.tunnelProbeMs) return
+        lastProbe = now
+        val live = sessions.values.filter { !it.isClosed && it.isLoopback }
+        for (s in live) {
+            usbBeacons[s.peerId] = Beacon(s.peerId, s.peerName, s.peerOs, s.host, s.ch.socket.port, now)
+        }
+        if (live.isNotEmpty() || !running) return
+        if (!probing.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                for (port in config.tunnelPorts) probeTunnel(port)
+            } finally {
+                probing.set(false)
+            }
+        }
+    }
+
+    private fun probeTunnel(port: Int) {
+        val sock = Socket()
+        try {
+            sock.connect(InetSocketAddress("127.0.0.1", port), 800)
+            val ch = SecureChannel.establish(sock, identity, settings.deviceName, os, listenPort, initiator = true, tls = tls, probe = true)
+            ch.close()
+            val isNew = usbBeacons.put(ch.peerId, Beacon(ch.peerId, ch.peerName, ch.peerOs, "127.0.0.1", port, now())) == null
+            if (isNew) {
+                log("Found ${ch.peerName} through the USB cable")
+                refresh()
+            }
+        } catch (e: Exception) {
+            // Nothing there (cable out, tunnel not set up, or the app not running on the computer).
+            runCatching { sock.close() }
+            if (usbBeacons.values.removeIf { it.port == port }) refresh()
+        }
     }
 
     private fun autoReconnect(now: Long) {
         for (t in trust.all()) {
             val did = t.id
-            if (sessions[did]?.isClosed == false || connecting.containsKey(did) || did in suppressed) {
+            val usb = usbBeacons[did]
+            val open = sessions[did]?.takeIf { !it.isClosed }
+            // Connected over Wi-Fi while a USB cable is available: move to the faster, steadier link.
+            if (usb != null && open != null && open.state == DeviceStatus.CONNECTED && !open.isLoopback &&
+                did !in suppressed && now - (lastUsbUpgrade[did] ?: 0L) > 15_000 && !connecting.containsKey("usb:$did")
+            ) {
+                lastUsbUpgrade[did] = now
+                log("Moving the connection to ${open.peerName} to the USB cable")
+                connect(usb.host, usb.port, did, auto = true, replace = true)
+            }
+            if (open != null || connecting.containsKey(did) || did in suppressed) {
                 firstSeenUnconnected.remove(did)
                 continue
             }
             val last = lastAutoAttempt[did] ?: 0L
+            if (usb != null && now - last > 3_000) {
+                lastAutoAttempt[did] = now
+                connect(usb.host, usb.port, did, auto = true)
+                continue
+            }
             val b = discovered[did]
             if (b != null) {
                 val firstSeen = firstSeenUnconnected.getOrPut(did) { now }
@@ -501,6 +766,7 @@ class OmnicronNode(
         trust.all().mapTo(ids) { it.id }
         ids += sessions.keys
         ids += discovered.keys
+        ids += usbBeacons.keys
         _devices.value = ids.map { did -> view(did) }
             .sortedWith(compareBy<DeviceView>({ it.status.ordinal }, { it.name.lowercase() }))
     }
@@ -508,7 +774,8 @@ class OmnicronNode(
     private fun view(did: String): DeviceView {
         val s = sessions[did]?.takeIf { !it.isClosed }
         val t = trust.get(did)
-        val b = discovered[did]
+        val usb = usbBeacons[did]
+        val b = usb ?: discovered[did]
         val status = when {
             s?.state == DeviceStatus.CONNECTED -> DeviceStatus.CONNECTED
             s?.state == DeviceStatus.PAIRING -> DeviceStatus.PAIRING
@@ -541,6 +808,15 @@ class OmnicronNode(
             pairedAt = t?.pairedAt,
             error = lastErrors[did],
             canConnect = b != null || (t?.lastHost != null && t.lastPort > 0),
+            access = if (t != null) xo.core.service.Feature.ALL.associateWith { t.accessOf(it) } else emptyMap(),
+            details = t?.details ?: s?.details,
+            connectedSince = if (status == DeviceStatus.CONNECTED) s?.connectedAt else null,
+            usb = usb != null || s?.isLoopback == true,
+            suspended = s?.suspended == true,
+            passwordNeeded = status == DeviceStatus.PAIRING && s?.pwChallenge != null && s.pwAccepted != true,
+            passwordVerified = s?.pwAccepted == true || s?.peerPwOk == true,
+            sessionId = if (status == DeviceStatus.CONNECTED) s?.sessionId else null,
+            pendingAccess = s?.asked?.toSet() ?: emptySet(),
         )
     }
 
@@ -558,7 +834,18 @@ class OmnicronNode(
         mdnsError = mdns?.error,
         acceptNewPairings = settings.acceptNewPairings,
         interfaces = Net.interfaces(force),
+        shareDetails = settings.shareDetails,
+        passwordEnabled = password.enabled,
+        passwordSetAt = password.setAt,
+        passwordProtectedBy = password.protectedBy,
+        lockedUntil = password.lockRemainingMs().takeIf { it > 0 }?.let { now() + it },
+        historyDays = settings.historyDays,
+        usbProbing = config.tunnelPorts.isNotEmpty(),
     )
+
+    private fun saveRevoked() {
+        runCatching { revokedFile.writeText(revoked.joinToString("\n")) }
+    }
 
     private fun refreshLocal(force: Boolean = false) {
         lastLocalRefresh = now()
@@ -617,20 +904,74 @@ class OmnicronNode(
         @Volatile var lastPing = 0L
         @Volatile var pairingStarted = 0L
 
+        /** Identifies this session in the connection history. */
+        val sessionId: String = Crypto.random(6).joinToString("") { "%02x".format(it) }
+        @Volatile var connectedAt: Long? = null
+        val isLoopback: Boolean = isLoopback(host)
+        /** What the device shared about itself during this session. */
+        @Volatile var details: DeviceDetails? = null
+        @Volatile var suspended = false
+        /** "Ask every time" answers for this session only. */
+        val grants: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val denied: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        /** Requests waiting for the user here. */
+        val asked: MutableSet<String> = ConcurrentHashMap.newKeySet()
+        val featuresUsed: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** The peer's connection password challenge to us (we must answer it to pair). */
+        @Volatile var pwChallenge: xo.core.security.PasswordChallenge? = null
+        @Volatile var pwSubmitted = false
+        /** The peer accepted our password proof. */
+        @Volatile var pwAccepted: Boolean? = null
+        /** Our challenge to the peer, when this device has a connection password. */
+        @Volatile var pwNonce: ByteArray? = null
+        /** The peer proved it knows our password. */
+        @Volatile var peerPwOk = false
+
         val isClosed get() = closed.get()
+
+        private fun accessOf(feature: String): xo.core.service.Access =
+            trust.get(peerId)?.accessOf(feature) ?: xo.core.service.Access.BLOCKED
+
+        private fun allowedNow(feature: String): Boolean {
+            if (suspended || state != DeviceStatus.CONNECTED) return false
+            return when (accessOf(feature)) {
+                xo.core.service.Access.ALLOWED -> true
+                xo.core.service.Access.ASK -> feature in grants
+                xo.core.service.Access.BLOCKED -> false
+            }
+        }
+
+        private fun requestNow(feature: String): Boolean {
+            if (allowedNow(feature)) {
+                featuresUsed += feature
+                return true
+            }
+            if (suspended || state != DeviceStatus.CONNECTED) return false
+            if (accessOf(feature) == xo.core.service.Access.ASK && feature !in denied && asked.add(feature)) {
+                val name = displayName(peerId)
+                securityLog.append(xo.core.security.EventKind.ACCESS_REQUESTED, peerId, name, sessionId = sessionId, detail = xo.core.service.Feature.label(feature))
+                emit(NodeEvent.AccessRequest(peerId, name, feature))
+                refresh()
+            }
+            return false
+        }
 
         /** What feature engines see. Only handed out while CONNECTED (paired and trusted). */
         val link: PeerLink = object : PeerLink {
             override val peerId: String get() = this@Session.peerId
             override val peerName: String get() = displayName(this@Session.peerId)
             override val isOpen: Boolean get() = !isClosed && state == DeviceStatus.CONNECTED
+            override val wired: Boolean get() = isLoopback
             override fun sendControl(type: String, body: JsonObjectBuilder.() -> Unit): Boolean {
                 if (!isOpen) return false
                 this@Session.sendControl(type, body)
                 return !isClosed
             }
             override fun sendData(payload: ByteArray): Boolean = false // Replaced per service below.
-            override fun isAllowed(feature: String): Boolean = trust.get(this@Session.peerId)?.permissions?.contains(feature) == true
+            override fun isAllowed(feature: String): Boolean = allowedNow(feature)
+            override fun access(feature: String): xo.core.service.Access = accessOf(feature)
+            override fun request(feature: String): Boolean = requestNow(feature)
             override fun toString() = "link(${peerId.take(4)}@${createdAt})"
         }
 
@@ -729,6 +1070,41 @@ class OmnicronNode(
                     emit(NodeEvent.Error("$peerName is not accepting new pairing requests"))
                     close("Pairing not allowed by $peerName")
                 }
+                "pw_req", "pw_bad" -> {
+                    // The other device has a connection password; only meaningful while pairing.
+                    if (state == DeviceStatus.CONNECTED) return
+                    val salt = m["salt"]?.jsonPrimitive?.contentOrNull
+                    val nonce = m["nonce"]?.jsonPrimitive?.contentOrNull
+                    val iter = m["iter"]?.jsonPrimitive?.longOrNull?.toInt()
+                    if (salt == null || nonce == null || iter == null) return
+                    pwChallenge = xo.core.security.PasswordChallenge(Crypto.unb64(salt), iter, Crypto.unb64(nonce))
+                    pwSubmitted = false
+                    pwAccepted = null
+                    val retry = m["t"]?.jsonPrimitive?.contentOrNull == "pw_bad"
+                    if (retry) {
+                        val left = m["left"]?.jsonPrimitive?.longOrNull
+                        emit(NodeEvent.Error("Wrong password for $peerName" + (left?.let { ". $it attempts left before a pause." } ?: "")))
+                    }
+                    emit(NodeEvent.PasswordRequired(peerId, peerName, retry))
+                    refresh()
+                }
+                "pw_proof" -> onPasswordProof(m["proof"]?.jsonPrimitive?.contentOrNull)
+                "pw_ok" -> {
+                    pwAccepted = true
+                    evaluate()
+                    refresh()
+                }
+                "pw_locked" -> {
+                    val secs = (m["ms"]?.jsonPrimitive?.longOrNull ?: 0L) / 1000
+                    emit(NodeEvent.Error("$peerName paused pairing after repeated wrong passwords. Try again in ${secs.coerceAtLeast(1)} s."))
+                    close("Pairing paused by $peerName after wrong passwords")
+                }
+                "devinfo" -> {
+                    val d = m["d"]?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromJsonElement(DeviceDetails.serializer(), it) }.getOrNull() }
+                    details = d
+                    if (localTrusted) trust.update(peerId) { it.copy(details = d) }
+                    refresh()
+                }
                 "ping" -> sendControl("pong") { put("ts", m["ts"]?.jsonPrimitive?.longOrNull ?: 0L) }
                 "pong" -> m["ts"]?.jsonPrimitive?.longOrNull?.let { ts -> rtt = (now() - ts).coerceAtLeast(0) }
                 "info" -> {
@@ -788,17 +1164,35 @@ class OmnicronNode(
             }
             if (!localTrusted && !settings.acceptNewPairings) {
                 sendControl("reject") { put("reason", "not_accepting") }
+                securityLog.append(xo.core.security.EventKind.PAIRING_BLOCKED, peerId, peerName, peerOs, method = method, detail = "New pairings are turned off")
                 emit(NodeEvent.Info("Blocked a pairing request from $peerName (new pairings are turned off)"))
                 close("New pairings are turned off")
                 return
             }
             if (state != DeviceStatus.PAIRING) {
+                if (!localTrusted && password.enabled) {
+                    val wait = password.lockRemainingMs()
+                    if (wait > 0) {
+                        sendControl("pw_locked") { put("ms", wait) }
+                        securityLog.append(xo.core.security.EventKind.PAIRING_BLOCKED, peerId, peerName, peerOs, method = method, detail = "Pairing is paused after wrong passwords")
+                        close("Pairing paused after wrong passwords")
+                        return
+                    }
+                }
                 state = DeviceStatus.PAIRING
                 pairingStarted = now()
+                securityLog.append(
+                    xo.core.security.EventKind.PAIRING_REQUEST, peerId, peerName, peerOs, method = method, incoming = inbound,
+                    detail = if (inbound) "Asked to pair with this device" else "This device asked to pair",
+                )
+                if (!localTrusted) sendPasswordChallenge(retry = false)
                 emit(NodeEvent.PairingRequest(peerId, peerName, ch.pairingCode))
                 refresh()
             }
-            if (localAccepted && remoteAccepted) {
+            // With a connection password here, the other device must have proved it knows it;
+            // if the other device has one, it must have accepted our proof.
+            val passwordsDone = (!password.enabled || localTrusted || peerPwOk) && (pwChallenge == null || pwAccepted == true)
+            if (localAccepted && remoteAccepted && passwordsDone) {
                 val prev = trust.get(peerId)
                 trust.put(
                     TrustedDevice(
@@ -811,13 +1205,66 @@ class OmnicronNode(
                     ),
                 )
                 localTrusted = true
+                if (revoked.remove(peerId)) saveRevoked()
+                securityLog.append(
+                    xo.core.security.EventKind.PAIRED, peerId, peerName, peerOs, method = method,
+                    detail = "Codes confirmed on both devices" + if (peerPwOk) "; connection password verified" else "",
+                )
                 becomeConnected()
                 emit(NodeEvent.Paired(peerId, peerName))
             }
         }
 
+        private fun sendPasswordChallenge(retry: Boolean, left: Int? = null) {
+            val c = password.challenge() ?: return
+            pwNonce = c.nonce
+            sendControl(if (retry) "pw_bad" else "pw_req") {
+                put("salt", Crypto.b64(c.salt))
+                put("iter", c.iterations)
+                put("nonce", Crypto.b64(c.nonce))
+                if (left != null) put("left", left)
+            }
+        }
+
+        /** The other device answered our password challenge. */
+        private fun onPasswordProof(proofB64: String?) {
+            val nonce = pwNonce
+            if (state != DeviceStatus.PAIRING || nonce == null || proofB64 == null || !password.enabled) return
+            pwNonce = null // One answer per challenge.
+            val proof = runCatching { Crypto.unb64(proofB64) }.getOrNull() ?: ByteArray(0)
+            when (val r = password.check(nonce, ch.binding, proof)) {
+                is xo.core.security.ConnectionPassword.Result.Ok -> {
+                    peerPwOk = true
+                    securityLog.append(xo.core.security.EventKind.PASSWORD_OK, peerId, peerName, peerOs, method = method)
+                    sendControl("pw_ok")
+                    evaluate()
+                    refresh()
+                }
+                is xo.core.security.ConnectionPassword.Result.Wrong -> {
+                    securityLog.append(xo.core.security.EventKind.PASSWORD_FAILED, peerId, peerName, peerOs, method = method, detail = "${r.attemptsLeft} attempts left")
+                    emit(NodeEvent.SecurityAlert("$peerName entered a wrong connection password"))
+                    sendPasswordChallenge(retry = true, left = r.attemptsLeft)
+                }
+                is xo.core.security.ConnectionPassword.Result.LockedOut -> {
+                    securityLog.append(xo.core.security.EventKind.LOCKED_OUT, peerId, peerName, peerOs, method = method, detail = "Paused for ${r.ms / 1000} s")
+                    emit(NodeEvent.SecurityAlert("Pairing paused for ${r.ms / 1000} s after repeated wrong passwords (last try: $peerName)"))
+                    refreshLocal()
+                    sendControl("pw_locked") { put("ms", r.ms) }
+                    close("Too many wrong passwords")
+                }
+            }
+        }
+
+        fun sendDetails() {
+            val d = if (settings.shareDetails) runCatching { config.details().copy(appVersion = APP_VERSION) }.getOrNull() else null
+            sendControl("devinfo") {
+                if (d != null) put("d", Json.encodeToJsonElement(DeviceDetails.serializer(), d))
+            }
+        }
+
         private fun becomeConnected() {
             state = DeviceStatus.CONNECTED
+            connectedAt = now()
             log("Connected to $peerName ($peerId) at ${ch.socket.inetAddress?.hostAddress}")
             lastErrors.remove(peerId)
             // A loopback address (USB via adb reverse) only works through a temporary tunnel, and
@@ -832,7 +1279,15 @@ class OmnicronNode(
                     lastPort = if (loopback) it.lastPort else if (peerPort > 0) peerPort else it.lastPort,
                 )
             }
+            val t = trust.get(peerId)
+            securityLog.append(
+                xo.core.security.EventKind.SESSION_START, peerId, displayName(peerId), peerOs,
+                model = t?.details?.model, method = method, sessionId = sessionId, trusted = localTrusted, incoming = inbound,
+                permissions = xo.core.service.Feature.ALL.filter { t?.accessOf(it) == xo.core.service.Access.ALLOWED },
+                detail = ch.security,
+            )
             refresh()
+            sendDetails()
             for (s in services) {
                 runCatching { s.onConnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on connect: $it") }
             }
@@ -871,7 +1326,17 @@ class OmnicronNode(
             }
             ch.close()
             sessions.remove(peerId, this)
-            if (wasConnected) trust.update(peerId) { it.copy(lastSeen = now()) }
+            if (wasConnected) {
+                trust.update(peerId) { it.copy(lastSeen = now()) }
+                val t = trust.get(peerId)
+                securityLog.append(
+                    xo.core.security.EventKind.SESSION_END, peerId, displayName(peerId), peerOs,
+                    model = (t?.details ?: details)?.model, method = method, sessionId = sessionId, trusted = t != null, incoming = inbound,
+                    permissions = xo.core.service.Feature.ALL.filter { t?.accessOf(it) == xo.core.service.Access.ALLOWED },
+                    features = featuresUsed.toList(), detail = reason,
+                )
+            }
+            if (isLoopback && lost) usbBeacons.remove(peerId)
             log("Session with $peerName closed: $reason")
             if (!silent && wasConnected && lost && running) {
                 emit(NodeEvent.Info("Lost connection to $peerName. It will reconnect automatically when reachable."))

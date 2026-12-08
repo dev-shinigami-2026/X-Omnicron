@@ -1,0 +1,4 @@
+# X Omnicron 0.2.0, SHA-256
+8bbfd0ab1e44b6dcad93bbef9e1a893af16038c16792aa51397662f678aa0508  Android/X-Omnicron-Android-debug-signed.apk
+967c557b9d1bfea6b88c089bf8a95d6d80389a14d2026cd1c5a3d9154142c6f6  Windows/X-Omnicron-Windows-x64.exe
+326b115add1abfce45a040838a174c82f70188108a1d5e6fd57492e57bf1d81e  Windows/X-Omnicron-Windows-x64.msi

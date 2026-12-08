@@ -6,3 +6,21 @@ local.properties
 *.iml
 .kotlin/
 out/
+
+# Built packages: published as GitHub Release assets, never committed (tools/make-distribution.ps1)
+X-Omnicron-Distribution/**/*.exe
+X-Omnicron-Distribution/**/*.msi
+X-Omnicron-Distribution/**/*.apk
+X-Omnicron-Distribution/**/*.deb
+X-Omnicron-Distribution/**/*.rpm
+X-Omnicron-Distribution/**/*.AppImage
+X-Omnicron-Distribution/**/*.dmg
+X-Omnicron-Distribution/release-manifest.json
+# Signing material must never be committed
+*.jks
+*.keystore
+*.pfx
+*.p12
+
+# Written by tools/make-distribution.ps1 from the files actually built
+desktop/src/main/resources/release-manifest.json

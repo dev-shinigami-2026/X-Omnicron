@@ -53,7 +53,7 @@ object Net {
     /** Describes how a connection bound to [local] reaches the network. */
     fun methodFor(local: InetAddress?): String {
         if (local == null) return "Unknown"
-        if (local.isLoopbackAddress) return "Loopback (USB via ADB, or same computer)"
+        if (local.isLoopbackAddress) return "USB cable"
         val ni = try {
             NetworkInterface.getByInetAddress(local)
         } catch (_: Exception) {

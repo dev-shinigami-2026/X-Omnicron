@@ -140,7 +140,7 @@ class ClipboardService(
             "cb_state" -> setPeer(link) { it.copy(enabledThere = message["on"]?.jsonPrimitive?.booleanOrNull == true) }
             "cb_text" -> {
                 val text = message["text"]?.jsonPrimitive?.contentOrNull ?: return
-                if (!link.isAllowed(Feature.CLIPBOARD)) {
+                if (!link.request(Feature.CLIPBOARD)) {
                     logger("[clipboard] Ignored clipboard from ${link.peerName}: sharing is off here")
                     link.sendControl("cb_state") { put("on", false) }
                     return

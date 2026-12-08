@@ -28,14 +28,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -183,7 +180,7 @@ fun TouchpadScreen(target: ControlTarget?, peerId: String, peerName: String, rem
                 Text(
                     if (usable) "Move: 1 finger · Click: tap · Right-click: 2-finger tap · Scroll: 2 fingers · Drag: hold, then move" else
                         "$peerName is not accepting control right now (disconnected, or permission turned off there).",
-                    style = Xo.Caption.copy(fontSize = 12.sp), color = if (usable) Muted else Warn,
+                    style = Xo.Small, color = if (usable) Muted else Warn,
                 )
             }
         }

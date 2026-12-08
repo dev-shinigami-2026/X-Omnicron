@@ -1,5 +1,7 @@
 package xo.desktop
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -48,16 +50,21 @@ fun main(args: Array<String>) {
     val dataDir = File(opts["data-dir"] ?: defaultDataDir())
     val port = opts["port"]?.toIntOrNull() ?: DEFAULT_TCP_PORT
 
+    // Filled in below; read only when another device asks for this computer's details.
+    var canShare = false
+    var canBeControlled = false
     val node = OmnicronNode(
         identity = FileIdentity(dataDir),
         storageDir = dataDir,
-        defaultName = System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "My computer",
+        defaultName = computerName(),
         os = osDescription(),
         config = NodeConfig(
             tcpPort = port,
             extraBeaconHosts = listOf("127.0.0.1"),
             // --mdns=off disables mDNS (e.g. a second instance on the same computer).
             mdns = if (opts["mdns"] == "off") null else JmdnsPlatform { println(it) },
+            details = { desktopDetails(screenCapable = canShare, controllable = canBeControlled) },
+            protector = desktopProtector(),
         ),
         logger = { println(it) },
     )
@@ -75,30 +82,77 @@ fun main(args: Array<String>) {
     clipboardAccess.watch(clipboard::localChanged)
     val remote = RemoteControlService(createInjector { println(it) }) { println(it) }
     node.register(remote)
-    val screen = ScreenShareService(createScreenSource { println(it) }) { println(it) }
+    val settings = DesktopSettings(dataDir)
+    val screenSource = createScreenSource(settings) { println(it) }
+    val screen = ScreenShareService(screenSource) { println(it) }
     node.register(screen)
+    canShare = screen.canShare
+    canBeControlled = remote.canBeControlled
     node.start()
+    val usb = UsbBridge({ node.local.value.port }) { println(it) }
+    usb.setEnabled(settings.usbBridge)
+    usb.start()
 
     application {
         Window(
             onCloseRequest = {
+                usb.stop()
                 node.stop()
                 exitApplication()
             },
             title = "X Omnicron",
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
         ) {
-            XoTheme { DesktopApp(node, transfers, receiveFolder, clipboard, remote, screen) }
+            // Small laptops can shrink the window a long way; below this the layout would have to clip.
+            LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(560, 520) }
+            val dark = when (settings.theme) {
+                xo.core.ThemeChoice.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+                xo.core.ThemeChoice.DARK -> true
+                xo.core.ThemeChoice.LIGHT -> false
+            }
+            XoTheme(settings.scale, dark, settings.accent, reducedMotion = remember { systemReducedMotion() }) {
+                DesktopApp(node, transfers, receiveFolder, clipboard, remote, screen, settings, screenSource, usb)
+            }
         }
     }
 }
 
+/** Each OS's usual place for app data. An existing ~/.xomnicron (earlier builds) keeps being used. */
 private fun defaultDataDir(): String {
-    val appData = System.getenv("APPDATA")
-    return if (appData != null) File(appData, "XOmnicron").path else File(System.getProperty("user.home"), ".xomnicron").path
+    val home = System.getProperty("user.home")
+    val os = System.getProperty("os.name").orEmpty()
+    System.getenv("APPDATA")?.takeIf { os.startsWith("Windows") }?.let { return File(it, "XOmnicron").path }
+    File(home, ".xomnicron").takeIf { it.isDirectory }?.let { return it.path }
+    return when {
+        os.startsWith("Mac") -> File(home, "Library/Application Support/XOmnicron").path
+        else -> File(System.getenv("XDG_DATA_HOME")?.takeIf { it.isNotBlank() } ?: "$home/.local/share", "xomnicron").path
+    }
 }
+
+/** The name other devices see first (the user can rename it). GUI apps on macOS and Linux often have no HOSTNAME variable. */
+private fun computerName(): String =
+    System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }
+        ?: System.getenv("HOSTNAME")?.takeIf { it.isNotBlank() }
+        ?: runCatching { java.net.InetAddress.getLocalHost().hostName.removeSuffix(".local") }.getOrNull()?.takeIf { it.isNotBlank() && it != "localhost" }
+        ?: "My computer"
 
 private fun osDescription(): String {
     val name = System.getProperty("os.name") ?: "Unknown OS"
     return if (name.startsWith("Windows")) name else "$name ${System.getProperty("os.version") ?: ""}".trim()
+}
+
+/** Windows' "Show animations in Windows" switch (off: less motion). */
+private fun systemReducedMotion(): Boolean = runCatching {
+    if (System.getProperty("os.name")?.startsWith("Windows") != true) return false
+    val v = com.sun.jna.ptr.IntByReference()
+    // SPI_GETCLIENTAREAANIMATION = 0x1042
+    MotionApi.lib.SystemParametersInfoW(0x1042, 0, v, 0) && v.value == 0
+}.getOrDefault(false)
+
+private interface MotionApi : com.sun.jna.win32.StdCallLibrary {
+    fun SystemParametersInfoW(action: Int, param: Int, value: com.sun.jna.ptr.IntByReference, winIni: Int): Boolean
+
+    companion object {
+        val lib: MotionApi by lazy { com.sun.jna.Native.load("user32", MotionApi::class.java) }
+    }
 }

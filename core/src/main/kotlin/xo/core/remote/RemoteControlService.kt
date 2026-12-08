@@ -170,7 +170,7 @@ class RemoteControlService(
     }
 
     override fun onPermissionChanged(link: PeerLink, feature: String, allowed: Boolean) {
-        if (feature != Feature.REMOTE_CONTROL) return
+        if (feature != Feature.REMOTE_CONTROL && feature != Feature.KEYBOARD) return
         sendState(link)
         if (!allowed) endControl(link.peerId, "permission withdrawn")
     }
@@ -187,7 +187,7 @@ class RemoteControlService(
             return
         }
         // Everything else is input for this device.
-        if (!link.isAllowed(Feature.REMOTE_CONTROL) || !canBeControlled) {
+        if (!link.request(Feature.REMOTE_CONTROL) || !canBeControlled) {
             logger("[remote] Refused input from ${link.peerName}: not allowed on this device")
             sendState(link)
             return
@@ -213,10 +213,14 @@ class RemoteControlService(
                         repeat((message["n"]?.jsonPrimitive?.intOrNull ?: 1).coerceIn(1, 3)) { inj.button(b, true); inj.button(b, false) }
                     }
                     "rc_s" -> inj.scroll(clamp(message, "dy", 50), clamp(message, "dx", 50))
-                    "rc_t" -> message["text"]?.jsonPrimitive?.contentOrNull?.take(10_000)?.let(inj::text)
+                    "rc_t" -> if (link.request(Feature.KEYBOARD)) message["text"]?.jsonPrimitive?.contentOrNull?.take(10_000)?.let(inj::text)
                     "rc_k" -> {
                         val keys = runCatching { message["keys"]!!.jsonArray.map { it.jsonPrimitive.content.lowercase() } }.getOrNull()
-                        if (keys != null && Keys.valid(keys)) inj.keys(keys) else logger("[remote] Refused keys $keys from ${link.peerName}")
+                        when {
+                            !link.request(Feature.KEYBOARD) -> logger("[remote] Refused keys from ${link.peerName}: keyboard not allowed")
+                            keys != null && Keys.valid(keys) -> inj.keys(keys)
+                            else -> logger("[remote] Refused keys $keys from ${link.peerName}")
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -253,7 +257,10 @@ class RemoteControlService(
 
     private fun sendState(link: PeerLink) {
         link.sendControl("rc_state") {
-            put("allowed", link.isAllowed(Feature.REMOTE_CONTROL))
+            // "Ask every time" lets the other device try; its first input asks the user here.
+            val ask = link.access(Feature.REMOTE_CONTROL) == xo.core.service.Access.ASK
+            put("allowed", link.isAllowed(Feature.REMOTE_CONTROL) || ask)
+            if (ask && !link.isAllowed(Feature.REMOTE_CONTROL)) put("ask", true)
             unavailableReason?.let { put("unavailable", it) }
         }
     }

@@ -4,12 +4,20 @@ import xo.core.identity.FileIdentity
 import xo.core.remote.InputInjector
 import xo.core.remote.MouseButton
 import xo.core.remote.RemoteControlService
+import xo.core.screen.Adaptation
+import xo.core.screen.CaptureRequest
 import xo.core.screen.CapturedFrame
 import xo.core.screen.DisplayInfo
+import xo.core.screen.PointerShape
+import xo.core.screen.PointerState
 import xo.core.screen.ScreenShareService
 import xo.core.screen.ScreenSource
 import xo.core.screen.IncomingFrame
+import xo.core.screen.StreamMode
+import xo.core.screen.StreamResolution
+import xo.core.screen.StreamSettings
 import xo.core.screen.Tile
+import xo.core.screen.ViewerPointer
 import xo.core.service.Feature
 import java.io.File
 import java.net.DatagramSocket
@@ -46,14 +54,19 @@ class ScreenShareTest {
             DisplayInfo("\\\\.\\DISPLAY1", "Built-in display", 1920, 1200, primary = true, virtual = false),
             DisplayInfo("\\\\.\\DISPLAY2", "Virtual display", 2400, 1080, primary = false, virtual = true),
         )
+        val qualities = CopyOnWriteArrayList<Float>()
+        @Volatile var pointerAt: PointerState? = null
         override fun displays() = list
-        override fun capture(displayId: String, maxW: Int, maxH: Int, quality: Float, force: Boolean): CapturedFrame? {
+        override fun capture(request: CaptureRequest): CapturedFrame? {
             captures.incrementAndGet()
-            sizes += maxW to maxH
-            if (!force && version == lastVersion) return null
+            sizes += request.maxW to request.maxH
+            qualities += request.quality
+            if (!request.force && version == lastVersion) return null
             lastVersion = version
-            return CapturedFrame(maxW, maxH, listOf(Tile(0, 0, 16, 16, "$displayId v$version".toByteArray())))
+            return CapturedFrame(request.maxW, request.maxH, listOf(Tile(0, 0, 16, 16, "${request.displayId} v$version".toByteArray())))
         }
+        override fun pointer(displayId: String) = pointerAt
+        override fun pointerShape(shape: Long) = PointerShape(byteArrayOf(1, 2, 3), 32, 32, 4, 2, 2400)
     }
 
     private class PointRecorder : InputInjector {
@@ -196,6 +209,98 @@ class ScreenShareTest {
         phone.screen.stop(pc.id)
         waitFor("stopped on the PC") { pc.screen.viewers.value.isEmpty() }
         assertNull(phone.screen.session.value)
+    }
+
+    @Test
+    fun framesTravelInChunksThatReassembleExactly() {
+        val tiles = (0 until 9).map { i -> Tile((i % 3) * 16, (i / 3) * 16, 16, 16, ByteArray(20_000) { (it + i).toByte() }) }
+        val frame = CapturedFrame(48, 48, tiles)
+        val chunks = frame.chunks(7, 48 * 1024)
+        assertTrue(chunks.size in 3..5, "About 48 KB each: ${chunks.map { it.size }}")
+        assertTrue(chunks.all { it.size <= 48 * 1024 })
+        val parsed = chunks.map { CapturedFrame.decode(it)!! }
+        assertEquals(listOf(false, false, true).takeLast(1), parsed.takeLast(1).map { it.last })
+        assertTrue(parsed.dropLast(1).none { it.last }, "Only the last chunk completes the frame")
+        assertTrue(parsed.all { it.seq == 7 })
+        val back = parsed.flatMap { it.frame.tiles }
+        assertEquals(tiles.size, back.size)
+        tiles.zip(back).forEach { (a, b) -> assertEquals(listOf(a.x, a.y, a.w, a.h), listOf(b.x, b.y, b.w, b.h)); assertTrue(a.jpeg.contentEquals(b.jpeg)) }
+        assertNull(CapturedFrame.decode(chunks[0].copyOf(chunks[0].size - 5)), "A truncated chunk is rejected")
+    }
+
+    @Test
+    fun pointerTravelsApartFromFramesWithItsShapeOnce() {
+        val fake = FakeScreen()
+        val (pc, phone) = paired(fake, null)
+        pc.node.setPermission(phone.id, Feature.SCREEN, true)
+        waitFor("allowed") { phone.screen.targets.value[pc.id]?.usable == true }
+        val seen = CopyOnWriteArrayList<ViewerPointer>()
+        phone.screen.pointerListener = { seen += it }
+        fake.pointerAt = PointerState(0.25, 0.5, true, 42)
+        phone.screen.start(pc.id, "\\\\.\\DISPLAY2", 2400, 1080)
+        waitFor("pointer") { seen.any { it.shape != null } }
+        assertEquals(0.25, seen.last().x)
+        assertEquals(2400, seen.last().shape!!.displayWidth)
+        fake.pointerAt = PointerState(0.75, 0.1, true, 42)
+        waitFor("moved") { seen.last().x == 0.75 }
+        val count = seen.size
+        Thread.sleep(200)
+        assertEquals(count, seen.size, "A still pointer sends nothing")
+    }
+
+    @Test
+    fun qualityDropsWhenFramesQueueAndRecoversWhenTheyDoNot() {
+        var now = 0L
+        val a = Adaptation(StreamSettings(fps = 60), maxFps = 60)
+        val start = a.quality
+        // A clear link: 8 ms round trips.
+        repeat(40) { now += 50; a.onAck(8.0, now); a.onFrameCost(4.0); a.tick(now) }
+        assertEquals(60, a.fps)
+        // Frames start to queue: 120 ms round trips.
+        repeat(60) { now += 50; a.onAck(120.0, now); a.tick(now) }
+        assertTrue(a.quality < start, "Quality drops first (${a.quality})")
+        assertEquals(StreamMode.BALANCED.minQ, a.quality, 0.001f)
+        assertTrue(a.scale < 1f, "Then resolution (${a.scale})")
+        assertEquals(2, a.window, "Nothing extra is put on the way while it queues")
+        // Clear again.
+        repeat(400) { now += 50; a.onAck(8.0, now); a.tick(now) }
+        assertEquals(1f, a.scale, "Resolution comes back")
+        assertTrue(a.quality > StreamMode.BALANCED.minQ + 0.1f, "Quality comes back (${a.quality})")
+    }
+
+    @Test
+    fun usbProfileStartsSharpButStillAdapts() {
+        var now = 0L
+        val wifi = Adaptation(StreamSettings(fps = 60), maxFps = 60)
+        val usb = Adaptation(StreamSettings(fps = 60), maxFps = 60, wired = true)
+        assertEquals(StreamMode.BALANCED.fixedQ, wifi.quality, 0.001f)
+        assertEquals(StreamMode.BALANCED.maxQ, usb.quality, 0.001f, "The cable starts at the mode's best quality")
+        // A busy computer or cable is still handled the same way.
+        repeat(60) { now += 50; usb.onAck(8.0, now); usb.tick(now) }
+        repeat(60) { now += 50; usb.onAck(150.0, now); usb.tick(now) }
+        assertTrue(usb.quality < StreamMode.BALANCED.maxQ, "Quality still drops when frames queue (${usb.quality})")
+        // A fixed quality (no adaptation) is the same on both.
+        val fixed = Adaptation(StreamSettings(fps = 60, adaptToNetwork = false), maxFps = 60, wired = true)
+        assertEquals(StreamMode.BALANCED.fixedQ, fixed.quality, 0.001f)
+    }
+
+    @Test
+    fun fixedChoicesAreKeptAndFrameRateNeverExceedsWhatCanBeShown() {
+        var now = 0L
+        val a = Adaptation(StreamSettings(fps = 120, resolution = StreamResolution.MEDIUM), maxFps = 60)
+        assertEquals(60, a.fps, "A 60 Hz display can't give 120 frames a second")
+        repeat(100) { now += 50; a.onAck(200.0, now); a.tick(now) }
+        assertEquals(0.75f, a.scale, "A chosen resolution is not changed")
+        // Capture slower than the frame budget: the frame rate steps down to keep pacing even.
+        val b = Adaptation(StreamSettings(fps = 60), maxFps = 60)
+        repeat(40) { now += 250; b.onAck(10.0, now); b.onFrameCost(30.0); b.tick(now) }
+        assertTrue(b.fps < 60, "Frame rate lowered (${b.fps})")
+        val c = Adaptation(StreamSettings(fps = 60, autoFrameRate = false, adaptToNetwork = false, mode = StreamMode.QUALITY), maxFps = 60)
+        repeat(40) { now += 250; c.onAck(300.0, now); c.onFrameCost(30.0); c.tick(now) }
+        assertEquals(60, c.fps)
+        assertEquals(StreamMode.QUALITY.fixedQ, c.quality, "Without adaptation nothing changes")
+        assertEquals(listOf(30, 45, 60), StreamSettings.supportedFrameRates(sourceMax = 60, viewerMax = 120))
+        assertEquals(listOf(30, 45, 60, 90, 120), StreamSettings.supportedFrameRates(sourceMax = 120, viewerMax = 120))
     }
 
     @Test

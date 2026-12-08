@@ -12,14 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +57,7 @@ fun TransferCard(v: TransferView, engine: TransferEngine) {
     XoCard(padding = 20.dp, gap = 8.dp) {
             if (highlight) Badge("Incoming")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (v.direction == Direction.SEND) "↑" else "↓", style = Xo.Heading, color = Muted)
+                DeviceIcon(if (v.direction == Direction.SEND) XoIcons.Send else XoIcons.Download, null, size = 44.dp)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(v.title, style = Xo.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -76,26 +73,30 @@ fun TransferCard(v: TransferView, engine: TransferEngine) {
                 Text("Will be saved to ${v.savedTo ?: engine.destinationLabel}", style = Xo.Caption, color = Xo.Ink)
             }
             if (v.state != TransferState.INCOMING && v.state != TransferState.DECLINED) {
-                LinearProgressIndicator(
-                    progress = { v.progress },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(Xo.Pill),
-                    color = stateColor(v.state),
-                    trackColor = Xo.Elevated,
-                    drawStopIndicator = {},
-                    gapSize = 0.dp,
-                )
-                Text(progressLine(v), style = Xo.Caption.copy(fontSize = 12.sp), color = Muted, fontFamily = FontFamily.Monospace)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LinearProgressIndicator(
+                        progress = { v.progress },
+                        modifier = Modifier.weight(1f).height(10.dp).clip(Xo.Pill),
+                        color = stateColor(v.state),
+                        trackColor = Xo.Elevated,
+                        drawStopIndicator = {},
+                        gapSize = 0.dp,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text("${(v.progress * 100).toInt()}%", style = Xo.Title)
+                }
+                Text(progressLine(v), style = Xo.Small, color = Muted, fontFamily = FontFamily.Monospace)
             }
             v.currentFile?.takeIf { v.state == TransferState.ACTIVE }?.let {
-                Text(it, style = Xo.Caption.copy(fontSize = 12.sp), color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(it, style = Xo.Small, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             v.error?.let { Text(it, style = Xo.Caption, color = if (v.state.finished) Bad else Warn) }
             if (v.state == TransferState.COMPLETED && v.direction == Direction.RECEIVE && v.savedTo != null) {
                 Text("Saved to ${v.savedTo}", style = Xo.Caption, color = Ok)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (v.canAccept) {
-                    Button(onClick = { engine.accept(v.id) }) { Text("Accept") }
+                    Button(onClick = { engine.accept(v.id) }, icon = XoIcons.Check) { Text("Accept") }
                     OutlinedButton(onClick = { engine.decline(v.id) }) { Text("Decline") }
                 }
                 if (v.canPause) OutlinedButton(onClick = { engine.pause(v.id) }) { Text("Pause") }
@@ -118,10 +119,10 @@ fun HistoryRow(h: HistoryEntry) {
         Text(
             (if (h.direction == Direction.SEND) "To " else "From ") + h.peerName +
                 " · ${h.fileCount} file${if (h.fileCount == 1) "" else "s"} · ${formatBytes(h.totalBytes)} · ${agoText(h.finishedAt)}",
-            style = Xo.Caption.copy(fontSize = 12.sp), color = Muted,
+            style = Xo.Small, color = Muted,
         )
-        h.error?.let { Text(it, style = Xo.Caption.copy(fontSize = 12.sp), color = Bad) }
-        h.savedTo?.takeIf { h.state == TransferState.COMPLETED }?.let { Text(it, style = Xo.Caption.copy(fontSize = 12.sp), color = Muted) }
+        h.error?.let { Text(it, style = Xo.Small, color = Bad) }
+        h.savedTo?.takeIf { h.state == TransferState.COMPLETED }?.let { Text(it, style = Xo.Small, color = Muted) }
     }
 }
 

@@ -1,79 +1,115 @@
 package xo.desktop
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.TooltipArea
+import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import xo.core.DeviceStatus
 import xo.core.DeviceView
 import xo.core.LocalState
 import xo.core.NodeEvent
 import xo.core.OmnicronNode
-import xo.core.transfer.Direction
-import xo.core.transfer.TransferEngine
-import xo.core.transfer.TransferEvent
-import xo.core.transfer.TransferState
-import xo.core.transfer.TransferView
-import xo.core.transfer.formatBytes
 import xo.core.clipboard.ClipboardEvent
 import xo.core.clipboard.ClipboardService
 import xo.core.remote.RemoteControlService
 import xo.core.screen.ScreenShareService
+import xo.core.screen.ScreenSource
 import xo.core.service.Feature
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
+import xo.core.transfer.Direction
+import xo.core.transfer.TransferEngine
+import xo.core.transfer.TransferEvent
+import xo.core.transfer.TransferState
+import xo.core.transfer.formatBytes
+
+/** The main places. Few, flat, and always in the same order. */
+internal enum class Page(val label: String, val icon: ImageVector, val subtitle: String) {
+    HOME("Home", XoIcons.Home, "Your devices at a glance"),
+    DEVICES("Devices", XoIcons.Laptop, "Pair, connect and manage devices"),
+    TRANSFERS("Transfers", XoIcons.Transfers, "Files sent and received"),
+    SECURITY("Security", XoIcons.Shield, "Who can connect, and what they can do"),
+    SETTINGS("Settings", XoIcons.Settings, "Preferences for this computer"),
+}
+
+/** Everything the screens need, in one place. */
+internal class AppCtx(
+    val node: OmnicronNode,
+    val engine: TransferEngine,
+    val receiveFolder: ReceiveFolder,
+    val clipboard: ClipboardService,
+    val remote: RemoteControlService,
+    val screen: ScreenShareService,
+    val settings: DesktopSettings,
+    val source: ScreenSource?,
+    val usb: UsbBridge,
+    val toast: (String) -> Unit,
+    val go: (Page) -> Unit,
+    val openDevice: (String) -> Unit,
+    val send: (DeviceView, Boolean) -> Unit,
+    val sendFiles: (DeviceView, List<java.io.File>) -> Unit,
+)
+
+/** Below this width the sidebar becomes an icon rail. */
+private val RailBelow = 920.dp
+/** Text stops growing past this on very large monitors; long lines are hard to read. */
+internal val MaxContentWidth = 1180.dp
 
 @Composable
 fun DesktopApp(
@@ -83,34 +119,41 @@ fun DesktopApp(
     clipboard: ClipboardService,
     remote: RemoteControlService,
     screen: ScreenShareService,
+    settings: DesktopSettings,
+    source: ScreenSource?,
+    usb: UsbBridge,
 ) {
-    val clipPeers by clipboard.peers.collectAsState()
     val viewers by screen.viewers.collectAsState()
     val controllers by remote.controllers.collectAsState()
     val devices by node.devices.collectAsState()
     val local by node.local.collectAsState()
     val transfers by engine.transfers.collectAsState()
+    val log by node.securityLog.events.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(0) }
-    var historyVersion by remember { mutableStateOf(0) }
+    var page by remember { mutableStateOf(Page.HOME) }
+    var selectedDevice by remember { mutableStateOf<String?>(null) }
+
+    fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
 
     LaunchedEffect(node) {
         node.events.collect { e ->
             when (e) {
                 is NodeEvent.Info -> snackbar.showSnackbar(e.message)
-                is NodeEvent.Error -> snackbar.showSnackbar("Error: ${e.message}")
-                is NodeEvent.Paired -> snackbar.showSnackbar("Paired with ${e.name}")
-                is NodeEvent.PairingRequest -> Unit // Shown as a card at the top of the device list.
+                is NodeEvent.Error -> snackbar.showSnackbar(e.message)
+                is NodeEvent.Paired -> snackbar.showSnackbar("Paired with ${e.name}. Choose what it may do under Devices.")
+                is NodeEvent.SecurityAlert -> snackbar.showSnackbar(e.message)
+                // Shown as dialogs (they need an answer), not as passing messages.
+                is NodeEvent.PairingRequest, is NodeEvent.PasswordRequired, is NodeEvent.AccessRequest -> Unit
             }
         }
     }
     LaunchedEffect(clipboard) {
         clipboard.events.collect { e ->
             when (e) {
-                is ClipboardEvent.Received -> snackbar.showSnackbar("Clipboard from ${e.peerName} (${e.chars} characters)")
+                is ClipboardEvent.Received -> snackbar.showSnackbar("Clipboard text from ${e.peerName} (${e.chars} characters)")
                 is ClipboardEvent.Failed -> snackbar.showSnackbar(e.message)
-                is ClipboardEvent.Sent -> Unit // Copying happens all the time; no message for each one.
+                is ClipboardEvent.Sent -> Unit
             }
         }
     }
@@ -119,14 +162,13 @@ fun DesktopApp(
             when (e) {
                 is TransferEvent.Incoming -> snackbar.showSnackbar("${e.peerName} wants to send ${e.title} (${formatBytes(e.totalBytes)})")
                 is TransferEvent.Finished -> {
-                    historyVersion++
                     val what = if (e.direction == Direction.SEND) "Sent ${e.title} to ${e.peerName}" else "Received ${e.title} from ${e.peerName}"
                     snackbar.showSnackbar(
                         when (e.state) {
-                            TransferState.COMPLETED -> "$what · verified"
-                            TransferState.DECLINED -> "${e.title}: declined${e.error?.let { " · $it" } ?: ""}"
+                            TransferState.COMPLETED -> "$what · checked and complete"
+                            TransferState.DECLINED -> "${e.title} wasn't sent: ${e.error ?: "declined"}"
                             TransferState.CANCELLED -> "${e.title}: cancelled"
-                            else -> "${e.title}: failed${e.error?.let { " · $it" } ?: ""}"
+                            else -> "${e.title} failed${e.error?.let { ": $it" } ?: ""}. You can retry it under Transfers."
                         },
                     )
                 }
@@ -134,453 +176,378 @@ fun DesktopApp(
         }
     }
 
+    fun sendFiles(d: DeviceView, files: List<java.io.File>) {
+        val plain = files.filter { it.isFile }
+        val dirs = files.filter { it.isDirectory }
+        if (plain.isNotEmpty()) engine.send(d.id, d.name, if (plain.size == 1) plain[0].name else "${plain.size} files", false, describeFiles(plain))
+        for (dir in dirs) {
+            scope.launch {
+                val items = withContext(Dispatchers.IO) { runCatching { describeFolder(dir) } }
+                items.onSuccess { if (it.isEmpty()) toast("${dir.name} has no files to send") else engine.send(d.id, d.name, dir.name, true, it) }
+                    .onFailure { toast("Could not read ${dir.name}: ${it.message}") }
+            }
+        }
+        if (files.isNotEmpty()) page = Page.TRANSFERS
+    }
+
     fun send(d: DeviceView, folder: Boolean) {
         if (!folder) {
-            val files = pickFiles()
-            if (files.isEmpty()) return
-            engine.send(d.id, d.name, if (files.size == 1) files[0].name else "${files.size} files", false, describeFiles(files))
-            tab = 1
-            return
-        }
-        val dir = pickFolder("Choose a folder to send to ${d.name}") ?: return
-        scope.launch {
-            val items = withContext(Dispatchers.IO) { runCatching { describeFolder(dir) } }
-            items.onSuccess {
-                if (it.isEmpty()) {
-                    snackbar.showSnackbar("${dir.name} has no files to send")
-                } else {
-                    engine.send(d.id, d.name, dir.name, true, it)
-                    tab = 1
-                }
-            }.onFailure { snackbar.showSnackbar("Could not read ${dir.name}: ${it.message}") }
-        }
-    }
-
-    val incoming = transfers.filter { it.state == TransferState.INCOMING }
-    val running = transfers.count { !it.state.finished }
-
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
-        Row(Modifier.fillMaxSize().padding(pad)) {
-            Column(
-                Modifier.width(380.dp).fillMaxHeight()
-                    .verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 8.dp, top = 28.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Header()
-                ThisDevicePanel(local, node)
-                ReceivePanel(receiveFolder)
-                ConnectPanel(node)
-                DiagnosticsPanel(local)
-            }
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                ControlBanner(controllers.values) { c ->
-                    node.setPermission(c.peerId, Feature.REMOTE_CONTROL, false)
-                    remote.endControl(c.peerId, "stopped on this computer")
-                }
-                ViewerBanner(viewers.values) { v ->
-                    node.setPermission(v.peerId, Feature.SCREEN, false)
-                    screen.stopViewer(v.peerId, "stopped on this computer")
-                }
-                PillTabs(
-                    listOf("Devices", if (running > 0) "Transfers · $running" else "Transfers", "History"),
-                    tab, { tab = it },
-                    Modifier.padding(start = 24.dp, top = 28.dp, bottom = 8.dp),
-                )
-                when (tab) {
-                    0 -> DeviceList(devices, node, incoming, engine, ::send, Modifier.weight(1f)) { d -> FeatureRow(d, node, clipPeers[d.id], remote, screen) }
-                    1 -> TransferList(transfers, engine, Modifier.weight(1f))
-                    else -> HistoryList(engine, historyVersion, { historyVersion++ }, Modifier.weight(1f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReceivePanel(receiveFolder: ReceiveFolder) {
-    var folder by remember { mutableStateOf(receiveFolder.current) }
-    Panel("Received files") {
-        Text(folder.absolutePath, fontFamily = FontFamily.Monospace, fontSize = 13.sp, color = Xo.Ink)
-        Text("Files are never overwritten: a name that exists gets a number.", style = Xo.Caption, color = Muted)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                pickFolder("Save received files in", folder)?.let { receiveFolder.set(it); folder = it }
-            }) { Text("Change") }
-            TextButton(onClick = { openFolder(folder) }) { Text("Open") }
-            if (folder != receiveFolder.default) {
-                TextButton(onClick = { receiveFolder.set(receiveFolder.default); folder = receiveFolder.default }) { Text("Reset") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TransferList(transfers: List<TransferView>, engine: TransferEngine, modifier: Modifier) {
-    LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Spacer(Modifier.height(12.dp)) }
-        if (transfers.isEmpty()) {
-            item { EmptyHint("No transfers. Use Send files or Send folder on a connected device.") }
-        } else if (transfers.any { it.state.finished }) {
-            item { TextButton(onClick = { engine.clearFinished() }) { Text("Clear finished") } }
-        }
-        items(transfers, key = { it.id }) { TransferCard(it, engine) }
-        item { Spacer(Modifier.height(24.dp)) }
-    }
-}
-
-@Composable
-private fun HistoryList(engine: TransferEngine, version: Int, onCleared: () -> Unit, modifier: Modifier) {
-    val entries = remember(version) { runCatching { engine.history() }.getOrDefault(emptyList()) }
-    var confirm by remember { mutableStateOf(false) }
-    LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        item { Spacer(Modifier.height(12.dp)) }
-        if (entries.isEmpty()) {
-            item { EmptyHint("Finished transfers are listed here.") }
+            sendFiles(d, pickFiles())
         } else {
-            item { OutlinedButton(onClick = { confirm = true }) { Text("Clear history", color = Bad) } }
+            pickFolder("Choose a folder to send to ${d.name}")?.let { sendFiles(d, listOf(it)) }
         }
-        items(entries, key = { it.id }) { HistoryRow(it) }
-        item { Spacer(Modifier.height(24.dp)) }
     }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Clear transfer history?") },
-            text = { Text("Removes the list of ${entries.size} finished transfers. Received files stay where they were saved.") },
-            confirmButton = {
-                Button(onClick = { engine.clearHistory(); confirm = false; onCleared() }, colors = dangerButtonColors()) {
-                    Text("Clear")
+
+    val ctx = AppCtx(
+        node, engine, receiveFolder, clipboard, remote, screen, settings, source, usb, ::toast,
+        go = { page = it }, openDevice = { selectedDevice = it; page = Page.DEVICES }, send = ::send, sendFiles = ::sendFiles,
+    )
+
+    val running = transfers.count { !it.state.finished && it.state != TransferState.INCOMING }
+    val waiting = transfers.count { it.state == TransferState.INCOMING } + devices.count { it.status == DeviceStatus.PAIRING || it.pendingAccess.isNotEmpty() }
+    val weekAgo = System.currentTimeMillis() - 7 * 86_400_000L
+    val alerts = log.count { it.ts > weekAgo && it.eventKind?.alert == true }
+
+    Scaffold(
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(data, shape = Xo.Field, containerColor = Xo.Ink, contentColor = Xo.Canvas, actionColor = Xo.ActionText)
+            }
+        },
+        containerColor = Xo.Canvas,
+    ) { pad ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
+            val rail = maxWidth < RailBelow
+            Row(Modifier.fillMaxSize()) {
+                Sidebar(page, rail, local, mapOf(Page.HOME to waiting, Page.TRANSFERS to running, Page.SECURITY to alerts)) { page = it }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    ControlBanner(controllers.values) { c ->
+                        node.setPermission(c.peerId, Feature.REMOTE_CONTROL, false)
+                        remote.endControl(c.peerId, "stopped on this computer")
+                    }
+                    ViewerBanner(viewers.values) { v ->
+                        node.setPermission(v.peerId, Feature.SCREEN, false)
+                        screen.stopViewer(v.peerId, "stopped on this computer")
+                    }
+                    AnimatedContent(page, transitionSpec = { fadeIn(Xo.motion(160)) togetherWith fadeOut(Xo.motion(120)) }) { p ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                            Box(Modifier.widthIn(max = MaxContentWidth).fillMaxSize()) {
+                                when (p) {
+                                    Page.HOME -> HomePage(ctx, devices, local, transfers)
+                                    Page.DEVICES -> DevicesPage(ctx, devices, selectedDevice) { selectedDevice = it }
+                                    Page.TRANSFERS -> TransfersPage(ctx, transfers)
+                                    Page.SECURITY -> SecurityPage(ctx, devices, local)
+                                    Page.SETTINGS -> SettingsPage(ctx, local)
+                                }
+                            }
+                        }
+                    }
                 }
-            },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun Header() {
-    Column(Modifier.padding(start = 4.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("X Omnicron", style = Xo.Display, color = Xo.Ink)
-        Text("One ecosystem. All your devices. Zero internet dependency.", style = Xo.Body, color = Muted)
-    }
-}
-
-@Composable
-private fun Panel(title: String, content: @Composable () -> Unit) {
-    XoCard(gap = 10.dp) {
-        SectionLabel(title)
-        content()
-    }
-}
-
-@Composable
-private fun ThisDevicePanel(local: LocalState, node: OmnicronNode) {
-    var editing by remember { mutableStateOf(false) }
-    var draft by remember(local.name) { mutableStateOf(local.name) }
-    Panel("This device") {
-        if (editing) {
-            XoField(draft, { draft = it }, Modifier.fillMaxWidth(), label = "Device name")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { node.setDeviceName(draft); editing = false }, enabled = draft.isNotBlank()) { Text("Save") }
-                TextButton(onClick = { draft = local.name; editing = false }) { Text("Cancel") }
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(local.name, style = Xo.Heading, modifier = Modifier.weight(1f))
-                TextButton(onClick = { editing = true }) { Text("Rename") }
             }
         }
-        Text("${local.os} · ID ${local.id}", style = Xo.Caption, color = Muted)
-        StatusLine(
-            if (local.listening) Ok else Bad,
-            if (local.listening) "Listening on port ${local.port}" else "Not accepting connections",
-        )
-        local.listenError?.let { Text(it, color = Warn, fontSize = 12.sp) }
-        StatusLine(
-            if (local.discoveryActive && local.discoveryError == null) Ok else Warn,
-            if (local.discoveryActive) "Discovery active (UDP ${local.discoveryPort})" else "Discovery unavailable",
-        )
-        local.discoveryError?.let { Text(it, color = Warn, fontSize = 12.sp) }
-        local.mdnsActive?.let { on ->
-            StatusLine(if (on && local.mdnsError == null) Ok else Warn, if (on) "mDNS discovery active" else "mDNS discovery unavailable")
-            local.mdnsError?.let { Text(it, color = Warn, fontSize = 12.sp) }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Allow new pairing requests", style = Xo.Emphasis)
-                Text("Trusted devices can always connect", style = Xo.Caption, color = Muted)
-            }
-            Switch(local.acceptNewPairings, onCheckedChange = { node.setAcceptNewPairings(it) }, colors = XoSwitchColors())
-        }
+    }
+
+    // Questions that need an answer, whatever page is open.
+    devices.firstOrNull { it.status == DeviceStatus.PAIRING }?.let { PairingDialog(it, node) }
+    devices.firstOrNull { it.status != DeviceStatus.PAIRING && it.pendingAccess.isNotEmpty() }?.let { d ->
+        AccessDialog(d, d.pendingAccess.first(), node)
     }
 }
 
+// ---------------------------------------------------------------- navigation
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConnectPanel(node: OmnicronNode) {
-    var address by remember { mutableStateOf("") }
-    Panel("Connect manually") {
-        Text("Use the IP address shown on the other device.", style = Xo.Caption, color = Muted)
-        XoField(address, { address = it }, Modifier.fillMaxWidth(), placeholder = "192.168.1.20 or 192.168.1.20:47821")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { node.connectToAddress(address) }, enabled = address.isNotBlank()) { Text("Connect") }
-            OutlinedButton(onClick = { node.scan() }) { Text("Scan network") }
-        }
-    }
-}
-
-@Composable
-private fun DiagnosticsPanel(local: LocalState) {
-    Panel("Network & diagnostics") {
-        if (local.interfaces.isEmpty()) {
-            Text(
-                "No active network interface. Join the same Wi-Fi as your other device, turn on a hotspot, or connect via USB.",
-                color = Warn, fontSize = 12.sp,
-            )
-        }
-        local.interfaces.forEach { ni ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                Text(ni.kind, style = Xo.Emphasis)
-                Text(ni.addresses.joinToString(), fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = Xo.Ink)
-                Text(ni.displayName, style = Xo.Caption, color = Muted)
-            }
-        }
-        Text(
-            "Not seeing your devices? Both must be on the same local network or hotspot. On Windows, allow X Omnicron " +
-                "through the firewall and set the Wi-Fi profile to Private. No internet connection is used or needed.",
-            style = Xo.Caption, color = Muted,
-        )
-    }
-}
-
-@Composable
-private fun StatusLine(color: Color, text: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Dot(color)
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = Xo.Body.copy(fontSize = 14.sp))
-    }
-}
-
-@Composable
-private fun Dot(color: Color, size: Int = 9) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(color))
-}
-
-// ---------------------------------------------------------------- device list
-
-@Composable
-private fun DeviceList(
-    devices: List<DeviceView>,
-    node: OmnicronNode,
-    incoming: List<TransferView>,
-    engine: TransferEngine,
-    onSend: (DeviceView, Boolean) -> Unit,
-    modifier: Modifier,
-    featureRow: @Composable (DeviceView) -> Unit,
-) {
-    val pairing = devices.filter { it.status == DeviceStatus.PAIRING }
-    val connected = devices.filter { it.status == DeviceStatus.CONNECTED }
-    val connecting = devices.filter { it.status == DeviceStatus.CONNECTING }
-    val disconnected = devices.filter { it.status == DeviceStatus.DISCONNECTED }
-    val available = devices.filter { it.status == DeviceStatus.AVAILABLE }
-
-    var renameTarget by remember { mutableStateOf<DeviceView?>(null) }
-    var revokeTarget by remember { mutableStateOf<DeviceView?>(null) }
-
-    LazyColumn(modifier.padding(horizontal = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Spacer(Modifier.height(16.dp)) }
-        if (incoming.isNotEmpty()) {
-            item { SectionTitle("Incoming files", incoming.size) }
-            items(incoming, key = { "x" + it.id }) { TransferCard(it, engine) }
-        }
-        if (pairing.isNotEmpty()) {
-            item { SectionTitle("Pairing requests", pairing.size) }
-            items(pairing, key = { "p" + it.id }) { PairingCard(it, node) }
-        }
-        item { SectionTitle("Connected", connected.size + connecting.size) }
-        if (connected.isEmpty() && connecting.isEmpty()) item { EmptyHint("No devices connected yet.") }
-        items(connecting, key = { "c" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
-        items(connected, key = { "k" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
-
-        item { SectionTitle("Trusted · disconnected", disconnected.size) }
-        if (disconnected.isEmpty()) item { EmptyHint("Paired devices that aren't connected appear here.") }
-        items(disconnected, key = { "d" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
-
-        item { SectionTitle("Available nearby", available.size) }
-        if (available.isEmpty()) {
-            item {
-                EmptyHint(
-                    "Searching the local network… Open X Omnicron on your phone or another computer on the same Wi-Fi or hotspot.",
-                    searching = true,
-                )
-            }
-        }
-        items(available, key = { "a" + it.id }) { DeviceCard(it, node, { renameTarget = it }, { revokeTarget = it }, onSend, featureRow) }
-        item { Spacer(Modifier.height(24.dp)) }
-    }
-
-    renameTarget?.let { d ->
-        var alias by remember(d.id) { mutableStateOf(d.alias ?: "") }
-        AlertDialog(
-            onDismissRequest = { renameTarget = null },
-            title = { Text("Rename ${d.reportedName}") },
-            text = {
+private fun Sidebar(page: Page, rail: Boolean, local: LocalState, counts: Map<Page, Int>, onSelect: (Page) -> Unit) {
+    Column(
+        Modifier.width(if (rail) 76.dp else 248.dp).fillMaxHeight().background(Xo.Surface)
+            .border(1.dp, Xo.Border).padding(horizontal = if (rail) 12.dp else 14.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = if (rail) Alignment.CenterHorizontally else Alignment.Start,
+    ) {
+        Row(Modifier.padding(start = if (rail) 0.dp else 6.dp, bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            BrandMark(36.dp)
+            if (!rail) {
+                Spacer(Modifier.width(12.dp))
                 Column {
-                    Text("This name is only used on this computer. Leave empty to use the device's own name.", style = Xo.Caption, color = Muted)
-                    Spacer(Modifier.height(12.dp))
-                    XoField(alias, { alias = it }, Modifier.fillMaxWidth())
+                    Text("X Omnicron", style = Xo.Title.copy(letterSpacing = (-0.01).em))
+                    Text("Offline device link", style = Xo.Small, color = Xo.Subtle)
                 }
-            },
-            confirmButton = { Button(onClick = { node.setAlias(d.id, alias); renameTarget = null }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } },
-        )
-    }
-    revokeTarget?.let { d ->
-        AlertDialog(
-            onDismissRequest = { revokeTarget = null },
-            title = { Text("Remove ${d.name}?") },
-            text = {
-                Text(
-                    "${d.name} will be disconnected and removed from your trusted devices. " +
-                        "It will need to pair again (with a new code) before it can connect.",
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { node.revoke(d.id); revokeTarget = null },
-                    colors = dangerButtonColors(),
-                ) { Text("Remove device") }
-            },
-            dismissButton = { TextButton(onClick = { revokeTarget = null }) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun SectionTitle(title: String, count: Int) {
-    Row(Modifier.padding(top = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.Bottom) {
-        Text(title, style = Xo.Heading)
-        Spacer(Modifier.width(10.dp))
-        Text("$count", style = Xo.Heading, color = Xo.Faint)
-    }
-}
-
-@Composable
-private fun EmptyHint(text: String, searching: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
-        if (searching) {
-            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp, color = Muted)
-            Spacer(Modifier.width(10.dp))
-        }
-        Text(text, color = Muted, style = Xo.Body.copy(fontSize = 14.sp))
-    }
-}
-
-@Composable
-private fun PairingCard(d: DeviceView, node: OmnicronNode) {
-    XoCard {
-        Badge(if (d.incoming) "Pairing request" else "Pairing")
-        Text(
-            if (d.incoming) "${d.name} wants to pair with this computer" else "Pairing with ${d.name}",
-            style = Xo.Heading,
-        )
-        Text("${d.os} · ${d.host ?: ""} · ID ${d.id}", style = Xo.Caption, color = Muted)
-        Text("Check that the other device shows the same code:", style = Xo.Body)
-        Text(
-            d.pairingCode?.let { it.substring(0, 3) + " " + it.substring(3) } ?: "------",
-            style = Xo.Display.copy(fontSize = 64.sp, lineHeight = 64.sp, letterSpacing = 0.04.em), color = Xo.Ink,
-        )
-        when {
-            d.localAccepted && !d.remoteAccepted -> Text("Confirmed here. Waiting for confirmation on ${d.name}…", color = Warn, style = Xo.Body)
-            !d.localAccepted && d.remoteAccepted -> Text("${d.name} has confirmed. Confirm here if the codes match.", color = Ok, style = Xo.Body)
-            else -> Unit
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { node.acceptPairing(d.id) }, enabled = !d.localAccepted) { Text("Codes match · Pair") }
-            OutlinedButton(onClick = { node.rejectPairing(d.id) }) { Text("Reject") }
-        }
-    }
-}
-
-@Composable
-private fun DeviceCard(
-    d: DeviceView,
-    node: OmnicronNode,
-    onRename: () -> Unit,
-    onRevoke: () -> Unit,
-    onSend: (DeviceView, Boolean) -> Unit,
-    featureRow: @Composable (DeviceView) -> Unit,
-) {
-    XoCard(gap = 0.dp) {
-        // Name and details first, at full width; the actions wrap underneath so nothing gets squeezed.
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Dot(statusColor(d), 12)
-            Spacer(Modifier.width(14.dp))
-            Text(d.name, style = Xo.Heading)
-            if (d.alias != null) Text("  ${d.reportedName}", style = Xo.Caption, color = Muted)
-            Spacer(Modifier.weight(1f))
-            if (d.status == DeviceStatus.CONNECTING) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Xo.Ink)
-        }
-        Column(Modifier.padding(start = 26.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                listOfNotNull(d.os, d.host?.let { h -> d.port?.let { "$h:$it" } ?: h }).joinToString(" · "),
-                style = Xo.Caption, color = Muted,
-            )
-            Text(statusText(d), style = Xo.Caption, color = statusColor(d).let { if (it == Xo.Faint) Muted else it })
-            d.security?.takeIf { d.status == DeviceStatus.CONNECTED }?.let { Text("Encrypted · $it", style = Xo.Caption, color = Muted) }
-            d.error?.takeIf { d.status != DeviceStatus.CONNECTED }?.let { Text(it, style = Xo.Caption, color = Bad) }
-        }
-        androidx.compose.foundation.layout.FlowRow(
-            Modifier.padding(start = 26.dp, top = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            when (d.status) {
-                DeviceStatus.CONNECTED -> {
-                    Button(onClick = { onSend(d, false) }) { Text("Send files") }
-                    OutlinedButton(onClick = { onSend(d, true) }) { Text("Send folder") }
-                    OutlinedButton(onClick = { node.disconnect(d.id) }) { Text("Disconnect") }
-                    TextButton(onClick = onRename) { Text("Rename") }
-                    TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
-                }
-                DeviceStatus.DISCONNECTED -> {
-                    Button(onClick = { node.connectToDevice(d.id) }, enabled = d.canConnect) { Text("Reconnect") }
-                    TextButton(onClick = onRename) { Text("Rename") }
-                    TextButton(onClick = onRevoke) { Text("Remove", color = Bad) }
-                }
-                DeviceStatus.AVAILABLE -> Button(onClick = { node.connectToDevice(d.id) }) { Text("Pair") }
-                DeviceStatus.CONNECTING, DeviceStatus.PAIRING -> Unit
             }
         }
-        if (d.trusted && d.status != DeviceStatus.PAIRING) featureRow(d)
-    }
-}
-
-private fun statusColor(d: DeviceView): Color = when (d.status) {
-    DeviceStatus.CONNECTED -> Ok
-    DeviceStatus.PAIRING, DeviceStatus.CONNECTING -> Warn
-    DeviceStatus.DISCONNECTED -> if (d.nearby) Accent else Xo.Faint
-    DeviceStatus.AVAILABLE -> Accent
-}
-
-private fun statusText(d: DeviceView): String = when (d.status) {
-    DeviceStatus.CONNECTED -> buildString {
-        append("Connected")
-        d.connectionMethod?.let { append(" via $it") }
-        d.quality?.let { q -> append(" · ${q.label}") }
-        d.rttMs?.let { append(" ($it ms)") }
-    }
-    DeviceStatus.CONNECTING -> "Connecting…"
-    DeviceStatus.PAIRING -> "Waiting for pairing confirmation"
-    DeviceStatus.DISCONNECTED -> {
-        val seen = d.lastSeen
-        when {
-            d.nearby -> "Disconnected · nearby"
-            seen != null -> "Disconnected · last seen ${ago(seen)}"
-            else -> "Disconnected"
+        for (p in Page.entries) {
+            val item = @Composable { NavItem(p, p == page, rail, counts[p] ?: 0) { onSelect(p) } }
+            if (rail) {
+                TooltipArea(
+                    tooltip = { Tip(p.label) },
+                    tooltipPlacement = TooltipPlacement.ComponentRect(Alignment.CenterEnd, Alignment.CenterEnd, DpOffset(8.dp, 0.dp)),
+                ) { item() }
+            } else {
+                item()
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        // This computer, and whether others can find it.
+        val ready = local.listening && local.discoveryActive
+        if (rail) {
+            TooltipArea(tooltip = { Tip(if (ready) "${local.name} · ready for connections" else "${local.name} · not reachable") }) {
+                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Dot(if (ready) Xo.Ok else Xo.Warn, 11.dp) }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(Xo.Field).background(Xo.Raised).border(1.dp, Xo.Border, Xo.Field).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(local.name, style = Xo.Label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                StatusDot(if (ready) Xo.Ok else Xo.Warn, if (ready) "Ready for connections" else "Not reachable", Xo.Small, Xo.Subtle)
+                if (local.passwordEnabled) StatusDot(Xo.ActionText, "Password protected", Xo.Small, Xo.Subtle)
+            }
         }
     }
-    DeviceStatus.AVAILABLE -> "Available · not paired"
+}
+
+@Composable
+internal fun Tip(text: String) {
+    Text(text, style = Xo.Small, color = Xo.Canvas, modifier = Modifier.clip(Xo.Field).background(Xo.Ink).padding(horizontal = 10.dp, vertical = 6.dp))
+}
+
+@Composable
+private fun NavItem(p: Page, selected: Boolean, rail: Boolean, count: Int, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val bg = when {
+        selected -> Xo.ActionSoft
+        hovered -> Xo.Elevated
+        else -> Color.Transparent
+    }
+    val fg = if (selected) Xo.ActionText else Xo.Ink
+    Row(
+        Modifier.then(if (rail) Modifier.size(48.dp) else Modifier.fillMaxWidth().heightIn(min = 44.dp))
+            .clip(Xo.Field).focusRing(source, Xo.Field).background(bg)
+            .selectable(selected, interactionSource = source, indication = androidx.compose.material3.ripple(), role = Role.Tab, onClick = onClick)
+            .semantics { contentDescription = p.label + if (count > 0) ", $count" else "" }
+            .padding(horizontal = if (rail) 0.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = if (rail) Arrangement.Center else Arrangement.Start,
+    ) {
+        Box {
+            Icon(p.icon, null, tint = fg, modifier = Modifier.size(Xo.IconSize + 2.dp))
+            if (rail && count > 0) Box(Modifier.align(Alignment.TopEnd).padding(start = 14.dp).size(9.dp).clip(Xo.Pill).background(countColor(p)))
+        }
+        if (!rail) {
+            Spacer(Modifier.width(12.dp))
+            Text(p.label, style = Xo.Emphasis, color = fg, modifier = Modifier.weight(1f))
+            if (count > 0) {
+                Text(
+                    "$count", style = Xo.Small, color = Color.White,
+                    modifier = Modifier.clip(Xo.Pill).background(countColor(p)).padding(horizontal = 8.dp, vertical = 1.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun countColor(p: Page) = when (p) {
+    Page.SECURITY -> Xo.Bad.copy(alpha = 0.9f)
+    else -> Xo.Action
+}
+
+/** The title area of a page: what it is, and its main actions on the right. */
+@Composable
+internal fun PageHeader(page: Page, modifier: Modifier = Modifier, actions: (@Composable () -> Unit)? = null) {
+    FlowRow(
+        modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 28.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).widthIn(min = 240.dp)) {
+            Text(page.label, style = Xo.Display)
+            Text(page.subtitle, style = Xo.Body, color = Xo.Subtle)
+        }
+        actions?.invoke()
+    }
+}
+
+// ---------------------------------------------------------------- home
+
+@Composable
+private fun HomePage(ctx: AppCtx, devices: List<DeviceView>, local: LocalState, transfers: List<xo.core.transfer.TransferView>) {
+    val connected = devices.filter { it.status == DeviceStatus.CONNECTED || it.status == DeviceStatus.CONNECTING }
+    val nearby = devices.filter { it.status == DeviceStatus.AVAILABLE }
+    val saved = devices.filter { it.status == DeviceStatus.DISCONNECTED }
+    val incoming = transfers.filter { it.state == TransferState.INCOMING }
+    val active = transfers.filter { !it.state.finished && it.state != TransferState.INCOMING }
+    val usb by ctx.usb.state.collectAsState()
+    val recent = remember(transfers.count { it.state.finished }) { runCatching { ctx.engine.history(4) }.getOrDefault(emptyList()) }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageHeader(Page.HOME) {
+            OutlinedButton(onClick = { ctx.node.scan() }, icon = XoIcons.Refresh) { Text("Search again") }
+        }
+        Column(Modifier.padding(horizontal = 32.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ReachabilityNotice(local, usb, ctx)
+
+            if (incoming.isNotEmpty()) {
+                GroupTitle("Waiting for you", incoming.size, Modifier.padding(top = 8.dp))
+                incoming.forEach { TransferCard(it, ctx.engine) }
+            }
+
+            GroupTitle("Connected", connected.size, Modifier.padding(top = 8.dp))
+            if (connected.isEmpty()) {
+                EmptyState(
+                    XoIcons.Laptop, "No device is connected",
+                    if (saved.isEmpty() && nearby.isEmpty()) {
+                        "Open X Omnicron on your phone or another computer on the same Wi-Fi, hotspot or USB cable. " +
+                            "It shows up here by itself; there is nothing to type."
+                    } else {
+                        "Your devices reconnect by themselves when they are nearby. You can also pair a new one below."
+                    },
+                    action = if (nearby.isEmpty() && saved.isEmpty()) null else ({ OutlinedButton(onClick = { ctx.go(Page.DEVICES) }, icon = XoIcons.Laptop) { Text("Open Devices") } }),
+                )
+            } else {
+                AdaptiveGrid(connected) { d -> CompactDeviceCard(d, ctx) }
+            }
+
+            if (active.isNotEmpty()) {
+                GroupTitle("Transfers in progress", active.size, Modifier.padding(top = 8.dp))
+                active.take(3).forEach { TransferCard(it, ctx.engine) }
+                if (active.size > 3) TextButton(onClick = { ctx.go(Page.TRANSFERS) }, icon = XoIcons.Next) { Text("All ${active.size} transfers") }
+            }
+
+            if (nearby.isNotEmpty()) {
+                GroupTitle("Nearby, not paired", nearby.size, Modifier.padding(top = 8.dp))
+                AdaptiveGrid(nearby) { d -> CompactDeviceCard(d, ctx) }
+            }
+
+            if (recent.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GroupTitle("Recent transfers", null, Modifier.weight(1f))
+                    TextButton(onClick = { ctx.go(Page.TRANSFERS) }) { Text("See all") }
+                }
+                recent.forEach { HistoryRow(it) }
+            }
+        }
+    }
+}
+
+/** Says when this computer can't be found, and what to do about it. Silent when all is well. */
+@Composable
+private fun ReachabilityNotice(local: LocalState, usb: UsbState, ctx: AppCtx) {
+    when {
+        !local.listening -> Notice(
+            local.listenError ?: "X Omnicron can't accept connections right now.",
+            Xo.Bad, XoIcons.Alert, "Other devices can't connect to this computer",
+        )
+        local.listenError != null -> Notice(local.listenError!!, Xo.Warn, XoIcons.Alert, "Another copy of X Omnicron may be running")
+        local.interfaces.isEmpty() && usb.tunnels.isEmpty() -> Notice(
+            "Join the same Wi-Fi as your other device, turn on a mobile hotspot, or connect a phone with a USB cable. No internet is needed.",
+            Xo.Warn, XoIcons.Wifi, "Not on any local network",
+        )
+        !local.acceptNewPairings -> Notice(
+            "Trusted devices can still connect. New devices can't ask to pair until you allow it again.",
+            Xo.Info, XoIcons.Lock, "New pairing requests are turned off",
+        ) { TextButton(onClick = { ctx.node.setAcceptNewPairings(true) }) { Text("Allow again") } }
+        else -> Unit
+    }
+}
+
+/** Cards side by side when there's room, one per row when there isn't. */
+@Composable
+internal fun <T> AdaptiveGrid(items: List<T>, min: androidx.compose.ui.unit.Dp = 340.dp, card: @Composable (T) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val cols = (maxWidth / min).toInt().coerceIn(1, 3)
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items.chunked(cols).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { Box(Modifier.weight(1f)) { card(it) } }
+                    repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- dialogs
+
+@Composable
+private fun PairingDialog(d: DeviceView, node: OmnicronNode) {
+    var password by remember(d.id) { mutableStateOf("") }
+    var sent by remember(d.id, d.passwordNeeded) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = Xo.Surface,
+        icon = { DeviceIcon(deviceIcon(d), Xo.Warn) },
+        title = { Text(if (d.incoming) "${d.name} wants to pair" else "Pairing with ${d.name}", style = Xo.Heading) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Pair only with a device you have in front of you. Check that it shows the same code:",
+                    style = Xo.Body, color = Xo.Subtle,
+                )
+                Text(
+                    d.pairingCode?.let { it.substring(0, 3) + " " + it.substring(3) } ?: "--- ---",
+                    style = Xo.Display.copy(fontSize = 52.sp, lineHeight = 56.sp, letterSpacing = 0.06.em),
+                    modifier = Modifier.fillMaxWidth().clip(Xo.Field).background(Xo.Elevated).padding(vertical = 10.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
+                Text("${d.os}${d.connectionMethod?.let { " · $it" } ?: ""} · ID ${d.id}", style = Xo.Small, color = Xo.Subtle)
+                if (d.passwordNeeded) {
+                    Notice("${d.name} is protected with a connection password. Type it to continue; it is checked there and never sent.", Xo.Info, XoIcons.Key)
+                    XoField(password, { password = it }, Modifier.fillMaxWidth(), label = "Password of ${d.name}", password = true, leading = XoIcons.Lock)
+                    Button(
+                        onClick = { node.submitPassword(d.id, password.toCharArray()); password = ""; sent = true },
+                        enabled = password.isNotEmpty() && !sent, loading = sent, icon = XoIcons.Key,
+                    ) { Text("Check password") }
+                } else if (d.passwordVerified) {
+                    StatusDot(Xo.Ok, "Connection password accepted", Xo.Caption)
+                }
+                when {
+                    d.localAccepted && !d.remoteAccepted -> StatusDot(Xo.Warn, "Confirmed here. Waiting for ${d.name}…", Xo.Caption)
+                    !d.localAccepted && d.remoteAccepted -> StatusDot(Xo.Ok, "${d.name} has confirmed. Confirm here if the codes match.", Xo.Caption)
+                    else -> Unit
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { node.acceptPairing(d.id) }, enabled = !d.localAccepted, icon = XoIcons.Check) { Text("Codes match · Pair") }
+        },
+        dismissButton = { TextButton(onClick = { node.rejectPairing(d.id) }) { Text("Don't pair") } },
+    )
+}
+
+@Composable
+private fun AccessDialog(d: DeviceView, feature: String, node: OmnicronNode) {
+    var remember by remember(d.id, feature) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = {},
+        containerColor = Xo.Surface,
+        icon = { Icon(XoIcons.ShieldAlert, null, tint = Xo.Warn, modifier = Modifier.size(28.dp)) },
+        title = { Text("Allow ${d.name}: ${Feature.shortLabel(feature).lowercase()}?", style = Xo.Heading) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("${d.name} wants to ${askText(feature)}.", style = Xo.Body)
+                Text("This permission is set to ask every time. Allowing it applies until ${d.name} disconnects.", style = Xo.Caption, color = Xo.Subtle)
+                SettingSwitch("Remember my answer", "Make it the permanent setting for ${d.name}", remember, { remember = it })
+            }
+        },
+        confirmButton = { Button(onClick = { node.answerAccess(d.id, feature, true, remember) }, icon = XoIcons.Check) { Text("Allow") } },
+        dismissButton = { OutlinedButton(onClick = { node.answerAccess(d.id, feature, false, remember) }) { Text("Don't allow") } },
+    )
+}
+
+internal fun askText(feature: String) = when (feature) {
+    Feature.SCREEN -> "see this computer's screen"
+    Feature.REMOTE_CONTROL -> "move the mouse and click on this computer"
+    Feature.KEYBOARD -> "type on this computer's keyboard"
+    Feature.FILES -> "send files to this computer"
+    Feature.CLIPBOARD -> "share the clipboard"
+    else -> "use $feature"
+}
+
+@Composable
+internal fun Spinner(size: androidx.compose.ui.unit.Dp = 18.dp) {
+    CircularProgressIndicator(Modifier.size(size), strokeWidth = 2.dp, color = Xo.Subtle)
 }
 
 internal fun ago(time: Long): String {
@@ -590,5 +557,14 @@ internal fun ago(time: Long): String {
         s < 3600 -> "${s / 60} min ago"
         s < 86400 -> "${s / 3600} h ago"
         else -> "${s / 86400} d ago"
+    }
+}
+
+internal fun duration(ms: Long): String {
+    val s = ms / 1000
+    return when {
+        s < 60 -> "${s} s"
+        s < 3600 -> "${s / 60} min ${s % 60} s"
+        else -> "${s / 3600} h ${(s % 3600) / 60} min"
     }
 }

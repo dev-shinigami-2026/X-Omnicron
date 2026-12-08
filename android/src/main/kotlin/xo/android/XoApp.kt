@@ -35,6 +35,9 @@ class XoApp : Application() {
     /** This phone controls computers; it can't be controlled itself (no injector). */
     val remote by lazy { RemoteControlService(injector = null, logger = logger) }
 
+    /** Interface scale, second-monitor stream settings and overlay choices. */
+    val settings by lazy { AndroidSettings(this) }
+
     /** This phone shows computers' screens; it doesn't share its own (no screen source). */
     val screen by lazy { ScreenShareService(source = null, logger = logger) }
 
@@ -46,7 +49,14 @@ class XoApp : Application() {
             storageDir = storageDir,
             defaultName = deviceName(),
             os = "Android ${Build.VERSION.RELEASE}",
-            config = NodeConfig(router = AndroidLocalRouter(this, logger), mdns = NsdPlatform(this, logger)),
+            config = NodeConfig(
+                router = AndroidLocalRouter(this, logger),
+                mdns = NsdPlatform(this, logger),
+                // A computer with this phone on a USB cable sets up this tunnel (adb reverse) by itself.
+                tunnelPorts = listOf(xo.core.DEFAULT_USB_TUNNEL_PORT),
+                details = { androidDetails(this) },
+                protector = runCatching { KeystoreProtector.also { it.protect(byteArrayOf(1)) } }.getOrNull(),
+            ),
             logger = logger,
         )
         n.register(transfers)

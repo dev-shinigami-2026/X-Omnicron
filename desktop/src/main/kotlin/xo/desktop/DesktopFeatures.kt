@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -35,58 +35,6 @@ import xo.core.screen.ScreenShareService
 import xo.core.service.Feature
 
 
-/** Per-device permissions on a trusted device's card. Everything starts off after pairing. */
-@Composable
-fun FeatureRow(d: DeviceView, node: OmnicronNode, clip: ClipboardPeer?, remote: RemoteControlService, screen: ScreenShareService) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        androidx.compose.material3.HorizontalDivider(color = Xo.Border)
-        val clipOn = Feature.CLIPBOARD in d.permissions
-        PermissionSwitch(
-            title = "Share clipboard with ${d.name}",
-            detail = when {
-                !clipOn -> "Off. Copied text stays on this computer."
-                d.status != DeviceStatus.CONNECTED -> "On. Works when ${d.name} is connected."
-                clip?.enabledThere == false -> "On here. Waiting for ${d.name} to turn it on too."
-                clip?.active == true -> buildString {
-                    append("Active: text you copy on either device appears on the other.")
-                    clip.lastReceivedAt?.let { append(" Last received ${ago(it)}.") }
-                }
-                else -> "On."
-            },
-            detailColor = if (clipOn && clip?.active == true) Ok else Muted,
-            checked = clipOn,
-            onChange = { node.setPermission(d.id, Feature.CLIPBOARD, it) },
-        )
-        if (remote.canBeControlled) {
-            val rcOn = Feature.REMOTE_CONTROL in d.permissions
-            PermissionSwitch(
-                title = "Allow ${d.name} to control this computer",
-                detail = if (rcOn) "On. ${d.name} can move the mouse, click and type here. This window shows a banner whenever it does." else "Off. ${d.name} can't send mouse or keyboard input.",
-                detailColor = if (rcOn) Warn else Muted,
-                checked = rcOn,
-                onChange = { node.setPermission(d.id, Feature.REMOTE_CONTROL, it) },
-            )
-        }
-        if (screen.canShare) {
-            val scOn = Feature.SCREEN in d.permissions
-            PermissionSwitch(
-                title = "Let ${d.name} see this screen",
-                detail = if (scOn) {
-                    "On. ${d.name} can show this computer's displays (second monitor). This window lists it while it watches."
-                } else {
-                    "Off. ${d.name} can't see this screen."
-                },
-                detailColor = if (scOn) Warn else Muted,
-                checked = scOn,
-                onChange = { node.setPermission(d.id, Feature.SCREEN, it) },
-            )
-        }
-    }
-}
-
 /** Shown at the top of the window while another device shows this computer's screen. */
 @Composable
 fun ViewerBanner(viewers: Collection<ActiveViewer>, onStop: (ActiveViewer) -> Unit) {
@@ -94,20 +42,11 @@ fun ViewerBanner(viewers: Collection<ActiveViewer>, onStop: (ActiveViewer) -> Un
         LiveBanner(
             badge = "Screen", badgeColor = Accent,
             title = "${v.peerName} is showing this screen",
-            detail = "Since ${ago(v.since)} · ${v.fps} frames/s · ${xo.core.transfer.formatBytes(v.bytesPerSecond)}/s",
+            detail = buildString {
+                append("Since ${ago(v.since)} · ${v.fps} frames/s · ${xo.core.transfer.formatBytes(v.bytesPerSecond)}/s")
+                if (v.latencyMs > 0) append(" · ${v.latencyMs} ms latency")
+            },
         ) { onStop(v) }
-    }
-}
-
-@Composable
-private fun PermissionSwitch(title: String, detail: String, detailColor: Color, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = Xo.Emphasis)
-            Text(detail, style = Xo.Caption, color = detailColor)
-        }
-        Spacer(Modifier.width(16.dp))
-        Switch(checked, onCheckedChange = onChange, colors = XoSwitchColors())
     }
 }
 
@@ -116,7 +55,7 @@ private fun PermissionSwitch(title: String, detail: String, detailColor: Color, 
 fun ControlBanner(controllers: Collection<ActiveController>, onStop: (ActiveController) -> Unit) {
     for (c in controllers) {
         LiveBanner(
-            badge = "Remote control", badgeColor = Warn, badgeText = Xo.Canvas,
+            badge = "Remote control", badgeColor = Warn,
             title = "${c.peerName} is controlling this computer",
             detail = "Mouse and keyboard input from ${c.peerName} since ${ago(c.since)}.",
         ) { onStop(c) }
@@ -126,17 +65,19 @@ fun ControlBanner(controllers: Collection<ActiveController>, onStop: (ActiveCont
 /** A black pill-cornered strip at the top of the window for anything another device is doing here right now. */
 @Composable
 private fun LiveBanner(badge: String, badgeColor: Color, badgeText: Color = Xo.Ink, title: String, detail: String, onStop: () -> Unit) {
-    Row(
+    // Wraps the button under the text when the window is narrow, so nothing is squeezed or clipped.
+    androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 16.dp)
-            .clip(Xo.Card).background(Xo.Surface).padding(horizontal = 24.dp, vertical = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .clip(Xo.Card).background(Xo.Surface).border(1.dp, badgeColor.copy(alpha = 0.5f), Xo.Card).padding(horizontal = 24.dp, vertical = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f).widthIn(min = 260.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Badge(badge, badgeColor, badgeText)
             Text(title, style = Xo.Title)
             Text(detail, style = Xo.Caption, color = Muted)
         }
-        Spacer(Modifier.width(16.dp))
-        Button(onClick = onStop, colors = dangerButtonColors()) { Text("Stop and block") }
+        Button(onClick = onStop, colors = dangerButtonColors(), icon = XoIcons.Close) { Text("Stop and block") }
     }
 }

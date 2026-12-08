@@ -12,24 +12,80 @@ interface PeerLink {
     val peerName: String
     val isOpen: Boolean
 
+    /** True when the link runs over a USB cable (the adb tunnel) rather than a network. */
+    val wired: Boolean get() = false
+
     /** Sends a control message. Its "t" field is [type]. Returns false if the link is gone. */
     fun sendControl(type: String, body: JsonObjectBuilder.() -> Unit = {}): Boolean
 
     /** Sends a binary frame on this service's channel. Returns false if the link is gone. */
     fun sendData(payload: ByteArray): Boolean
 
-    /** Whether the user of THIS device allowed the peer to use [feature] here (see [Feature]). */
+    /** Whether the user of THIS device allowed the peer to use [feature] here right now (see [Feature]). */
     fun isAllowed(feature: String): Boolean
+
+    /** The user's choice for [feature]: allowed, ask every time, or blocked. */
+    fun access(feature: String): Access = if (isAllowed(feature)) Access.ALLOWED else Access.BLOCKED
+
+    /**
+     * Call at the moment the peer starts using [feature]. True if it may. For "ask every time"
+     * the user here is asked (once at a time) and this returns false until they agree; the
+     * service then hears [PeerService.onPermissionChanged].
+     */
+    fun request(feature: String): Boolean = isAllowed(feature)
 }
 
-/** Features that need the user's explicit permission per device. All are off after pairing. */
+/** A user's choice for one feature and one device. */
+enum class Access(val label: String) {
+    ALLOWED("Allowed"), ASK("Ask every time"), BLOCKED("Blocked");
+
+    companion object {
+        fun of(name: String?) = entries.firstOrNull { it.name == name }
+    }
+}
+
+/**
+ * Features that need the user's permission per device. After pairing everything is blocked,
+ * except receiving files, which asks every time (as it always did).
+ */
 object Feature {
+    /** Send files to this device. */
+    const val FILES = "files"
+    /** Type text and press keys on this computer (needs [REMOTE_CONTROL] too). */
+    const val KEYBOARD = "keyboard"
     /** Exchange clipboard text with the device. */
     const val CLIPBOARD = "clipboard"
     /** Let the device move the mouse, click and type on this computer. */
     const val REMOTE_CONTROL = "remote_control"
     /** Let the device see this computer's screen (mirror or extended display). */
     const val SCREEN = "screen"
+
+    /** In the order settings show them. */
+    val ALL = listOf(FILES, CLIPBOARD, SCREEN, REMOTE_CONTROL, KEYBOARD)
+
+    fun label(f: String) = when (f) {
+        FILES -> "Send files here"
+        CLIPBOARD -> "Shared clipboard"
+        SCREEN -> "See this screen (mirror or second monitor)"
+        REMOTE_CONTROL -> "Control the mouse"
+        KEYBOARD -> "Type on the keyboard"
+        else -> f
+    }
+
+    fun shortLabel(f: String) = when (f) {
+        FILES -> "Files"
+        CLIPBOARD -> "Clipboard"
+        SCREEN -> "Screen"
+        REMOTE_CONTROL -> "Mouse"
+        KEYBOARD -> "Keyboard"
+        else -> f
+    }
+
+    /** What a feature is set to when the user hasn't chosen. */
+    fun default(f: String) = if (f == FILES) Access.ASK else Access.BLOCKED
+
+    /** Whether "ask every time" makes sense for [f]. */
+    fun canAsk(f: String) = f != CLIPBOARD // The clipboard changes all the time: asking each time would be useless.
 }
 
 /**

@@ -4,6 +4,7 @@ plugins {
     kotlin("jvm")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
+    kotlin("plugin.serialization")
 }
 
 kotlin {
@@ -29,22 +30,71 @@ tasks.test {
     testLogging { showStandardStreams = true }
 }
 
+// Release version: APP_VERSION in core (shown in the app) is the single source.
+val appVersion: String = Regex("APP_VERSION = \"([^\"]+)\"")
+    .find(rootProject.file("core/src/main/kotlin/xo/core/Model.kt").readText())!!.groupValues[1]
+
 compose.desktop {
     application {
         mainClass = "xo.desktop.MainKt"
         // Local discovery is IPv4 broadcast; an IPv4 socket receives it reliably on Windows.
         jvmArgs += "-Djava.net.preferIPv4Stack=true"
         nativeDistributions {
-            modules("java.sql") // SQLite transfer history (JDBC)
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
-            packageName = "XOmnicron"
-            packageVersion = "0.1.0"
+            modules("java.instrument", "java.sql", "jdk.management", "jdk.unsupported") // from suggestRuntimeModules: SQLite history, JNA, memory size
+            // Each OS builds its own formats (jpackage packages only for the OS it runs on).
+            targetFormats(TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.Dmg)
+            packageName = "X Omnicron"
+            packageVersion = appVersion
             description = "X Omnicron - One Ecosystem. All Your Devices. Zero Internet Dependency."
             vendor = "X Omnicron"
+            copyright = "X Omnicron"
             windows {
                 menuGroup = "X Omnicron"
                 shortcut = true
                 perUserInstall = true
+                // Fixed for every release, so a newer installer replaces the installed version.
+                upgradeUuid = "6f1d2a8e-3c47-4b9e-9a51-0e7c2d4b8f13"
+                iconFile.set(project.file("icons/icon.ico"))
+            }
+            linux {
+                packageName = "xomnicron"
+                debMaintainer = "X Omnicron <noreply@xomnicron.invalid>"
+                menuGroup = "Network;FileTransfer;Utility"
+                appCategory = "net"
+                rpmLicenseType = "Proprietary"
+                shortcut = true
+                iconFile.set(project.file("icons/icon.png"))
+            }
+            macOS {
+                bundleID = "com.xomnicron.desktop"
+                dockName = "X Omnicron"
+                appCategory = "public.app-category.utilities"
+                iconFile.set(project.file("icons/icon.icns"))
+                infoPlist {
+                    // macOS asks before an app uses the local network (Bonjour/mDNS discovery, direct connections).
+                    extraKeysRawXml = """
+                        <key>NSLocalNetworkUsageDescription</key>
+                        <string>X Omnicron finds and connects to your own devices on this network. Nothing is sent to the internet.</string>
+                        <key>NSBonjourServices</key>
+                        <array><string>_xomnicron._tcp</string></array>
+                    """.trimIndent()
+                }
+                // Signing and notarisation only when the credentials are provided (CI secrets); never stored here.
+                val identity = System.getenv("MACOS_SIGNING_IDENTITY")
+                if (!identity.isNullOrBlank()) {
+                    signing {
+                        sign.set(true)
+                        this.identity.set(identity)
+                    }
+                    val appleId = System.getenv("APPLE_ID")
+                    if (!appleId.isNullOrBlank()) {
+                        notarization {
+                            this.appleID.set(appleId)
+                            password.set(System.getenv("APPLE_APP_PASSWORD"))
+                            teamID.set(System.getenv("APPLE_TEAM_ID"))
+                        }
+                    }
+                }
             }
         }
     }

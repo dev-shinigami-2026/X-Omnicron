@@ -9,16 +9,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,59 +102,61 @@ fun openFolder(dir: File) {
 @Composable
 fun TransferCard(v: TransferView, engine: TransferEngine) {
     val highlight = v.state == TransferState.INCOMING
-    XoCard(gap = 10.dp) {
-            if (highlight) Badge("Incoming")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    XoCard(gap = 12.dp) {
+        if (highlight) Badge("Incoming")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            DeviceIcon(if (v.direction == Direction.SEND) XoIcons.Send else XoIcons.Download, null, size = 44.dp)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(v.title, style = Xo.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    if (v.direction == Direction.SEND) "↑" else "↓",
-                    style = Xo.Heading, color = Muted,
+                    (if (v.direction == Direction.SEND) "To " else "From ") + v.peerName +
+                        " · " + (if (v.isFolder) "folder, " else "") + "${v.fileCount} file${if (v.fileCount == 1) "" else "s"}" +
+                        " · " + formatBytes(v.totalBytes),
+                    style = Xo.Caption, color = Muted,
                 )
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(v.title, style = Xo.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        (if (v.direction == Direction.SEND) "To " else "From ") + v.peerName +
-                            " · " + (if (v.isFolder) "folder, " else "") + "${v.fileCount} file${if (v.fileCount == 1) "" else "s"}" +
-                            " · " + formatBytes(v.totalBytes),
-                        style = Xo.Caption, color = Muted,
-                    )
-                }
-                Text(stateLabel(v), style = Xo.Label, color = stateColor(v.state))
             }
-            if (v.state == TransferState.INCOMING) {
-                Text("${v.peerName} wants to send you ${v.title}. Saved to ${v.savedTo ?: engine.destinationLabel}.", fontSize = 13.sp)
-            }
-            if (v.state != TransferState.INCOMING && v.state != TransferState.DECLINED) {
+            Spacer(Modifier.width(12.dp))
+            Text(stateLabel(v), style = Xo.Label, color = stateColor(v.state), maxLines = 2)
+        }
+        if (v.state == TransferState.INCOMING) {
+            Text("${v.peerName} wants to send you ${v.title}. Saved to ${v.savedTo ?: engine.destinationLabel}.", style = Xo.Body)
+        }
+        if (v.state != TransferState.INCOMING && v.state != TransferState.DECLINED) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 LinearProgressIndicator(
                     progress = { v.progress },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(Xo.Pill),
+                    modifier = Modifier.weight(1f).height(10.dp).clip(Xo.Pill),
                     color = stateColor(v.state),
                     trackColor = Xo.Elevated,
                     drawStopIndicator = {},
                     gapSize = 0.dp,
                 )
-                Text(progressLine(v), fontSize = 12.sp, color = Muted, fontFamily = FontFamily.Monospace)
+                Spacer(Modifier.width(14.dp))
+                Text("${(v.progress * 100).toInt()}%", style = Xo.Title, color = Xo.Ink)
             }
-            v.currentFile?.takeIf { v.state == TransferState.ACTIVE }?.let {
-                Text(it, fontSize = 12.sp, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(progressLine(v), style = Xo.Small, color = Muted, fontFamily = FontFamily.Monospace)
+        }
+        v.currentFile?.takeIf { v.state == TransferState.ACTIVE }?.let {
+            Text(it, style = Xo.Small, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        v.error?.let { Text(it, style = Xo.Caption, color = if (v.state.finished) Bad else Warn) }
+        if (v.state == TransferState.COMPLETED && v.direction == Direction.RECEIVE && v.savedTo != null) {
+            Text("Saved to ${v.savedTo}", style = Xo.Caption, color = Ok)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (v.canAccept) {
+                Button(onClick = { engine.accept(v.id) }, icon = XoIcons.Check) { Text("Accept") }
+                OutlinedButton(onClick = { engine.decline(v.id) }) { Text("Decline") }
             }
-            v.error?.let { Text(it, fontSize = 12.sp, color = if (v.state.finished) Bad else Warn) }
+            if (v.canPause) OutlinedButton(onClick = { engine.pause(v.id) }) { Text("Pause") }
+            if (v.canResume) Button(onClick = { engine.resume(v.id) }) { Text("Resume") }
+            if (v.canRetry) Button(onClick = { engine.retry(v.id) }, icon = XoIcons.Refresh) { Text("Retry") }
+            if (v.canCancel && !v.canAccept) TextButton(onClick = { engine.cancel(v.id) }) { Text("Cancel", color = Bad) }
             if (v.state == TransferState.COMPLETED && v.direction == Direction.RECEIVE && v.savedTo != null) {
-                Text("Saved to ${v.savedTo}", fontSize = 12.sp, color = Ok)
+                OutlinedButton(onClick = { showInFolder(v.savedTo!!) }, icon = XoIcons.Folder) { Text("Show in folder") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (v.canAccept) {
-                    Button(onClick = { engine.accept(v.id) }) { Text("Accept") }
-                    OutlinedButton(onClick = { engine.decline(v.id) }) { Text("Decline") }
-                }
-                if (v.canPause) OutlinedButton(onClick = { engine.pause(v.id) }) { Text("Pause") }
-                if (v.canResume) Button(onClick = { engine.resume(v.id) }) { Text("Resume") }
-                if (v.canRetry) Button(onClick = { engine.retry(v.id) }) { Text("Retry") }
-                if (v.canCancel && !v.canAccept) TextButton(onClick = { engine.cancel(v.id) }) { Text("Cancel", color = Bad) }
-                if (v.state == TransferState.COMPLETED && v.direction == Direction.RECEIVE && v.savedTo != null) {
-                    OutlinedButton(onClick = { showInFolder(v.savedTo!!) }) { Text("Show in folder") }
-                }
-            }
+        }
     }
 }
 
@@ -165,19 +166,25 @@ fun HistoryRow(h: HistoryEntry) {
         Modifier.fillMaxWidth().clip(Xo.Field).background(Xo.Surface).padding(horizontal = 20.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(if (h.direction == Direction.SEND) "↑" else "↓", style = Xo.Title, color = Muted)
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        androidx.compose.material3.Icon(
+            if (h.direction == Direction.SEND) XoIcons.Send else XoIcons.Download, null,
+            tint = Muted, modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(h.title, style = Xo.Emphasis, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 (if (h.direction == Direction.SEND) "To " else "From ") + h.peerName +
                     " · ${h.fileCount} file${if (h.fileCount == 1) "" else "s"} · ${formatBytes(h.totalBytes)} · ${ago(h.finishedAt)}",
-                fontSize = 12.sp, color = Muted,
+                style = Xo.Small, color = Muted,
             )
-            h.error?.let { Text(it, fontSize = 12.sp, color = Bad) }
-            h.savedTo?.takeIf { h.state == TransferState.COMPLETED }?.let { Text(it, fontSize = 11.sp, color = Muted) }
+            h.error?.let { Text(it, style = Xo.Small, color = Bad) }
+            h.savedTo?.takeIf { h.state == TransferState.COMPLETED }?.let {
+                Text(it, style = Xo.Small, color = Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        Text(h.state.name.lowercase().replaceFirstChar { it.uppercase() }, fontSize = 12.sp, color = stateColor(h.state))
+        Spacer(Modifier.width(12.dp))
+        Text(h.state.name.lowercase().replaceFirstChar { it.uppercase() }, style = Xo.Label, color = stateColor(h.state))
         if (h.state == TransferState.COMPLETED && h.direction == Direction.RECEIVE && h.savedTo != null && File(h.savedTo!!).exists()) {
             Spacer(Modifier.width(8.dp))
             TextButton(onClick = { showInFolder(h.savedTo!!) }) { Text("Show") }

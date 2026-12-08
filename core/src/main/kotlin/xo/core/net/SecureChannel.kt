@@ -72,18 +72,27 @@ class SecureChannel private constructor(
     val isInitiator: Boolean,
     /** The negotiated transport security, e.g. "TLS 1.3 · TLS_AES_256_GCM_SHA384". */
     val security: String,
+    /** The other side only wanted to learn who is here (USB tunnel discovery); it will close at once. */
+    val peerProbe: Boolean = false,
+    /** A secret both sides derive from this connection's key exchange; binds password proofs to it. */
+    val binding: ByteArray = ByteArray(0),
 ) {
     val peerId: String = Crypto.deviceId(peerPublicKey)
     private var sendCounter = 0L
     private var recvCounter = 0L
-    private val sendLock = Any()
+    // Fair: small, urgent messages (pointer moves, acks, input) queue in order between the chunks
+    // of a large screen frame instead of possibly waiting behind several of them.
+    private val sendLock = java.util.concurrent.locks.ReentrantLock(true)
 
     /** Thread-safe. */
     fun send(plain: ByteArray) {
         sendGuard?.invoke()
-        synchronized(sendLock) {
+        sendLock.lock()
+        try {
             val cipher = cipher(Cipher.ENCRYPT_MODE, sendKey, sendCounter++)
             Wire.write(output, cipher.doFinal(plain))
+        } finally {
+            sendLock.unlock()
         }
     }
 
@@ -101,7 +110,7 @@ class SecureChannel private constructor(
         runCatching { socket.close() }
     }
 
-    private class Hello(val pub: ByteArray, val eph: ByteArray, val name: String, val os: String, val port: Int)
+    private class Hello(val pub: ByteArray, val eph: ByteArray, val name: String, val os: String, val port: Int, val probe: Boolean)
 
     companion object {
         const val PROTOCOL = "xomnicron/2"
@@ -136,6 +145,7 @@ class SecureChannel private constructor(
                     name = (o["name"]?.jsonPrimitive?.contentOrNull ?: "Unnamed device").take(64),
                     os = (o["os"]?.jsonPrimitive?.contentOrNull ?: "Unknown").take(64),
                     port = o["port"]?.jsonPrimitive?.intOrNull ?: 0,
+                    probe = o["probe"]?.jsonPrimitive?.contentOrNull == "true",
                 )
             } catch (e: Exception) {
                 throw HandshakeException("Malformed handshake from remote device")
@@ -154,6 +164,7 @@ class SecureChannel private constructor(
             listenPort: Int,
             initiator: Boolean,
             tls: TlsIdentity? = null,
+            probe: Boolean = false,
         ): SecureChannel {
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
             socket.tcpNoDelay = true
@@ -184,6 +195,7 @@ class SecureChannel private constructor(
                 put("name", name)
                 put("os", os)
                 put("port", listenPort)
+                if (probe) put("probe", true)
             }.toString().toByteArray()
 
             val peerRaw: ByteArray = try {
@@ -225,6 +237,8 @@ class SecureChannel private constructor(
                 pairingCode = code,
                 isInitiator = initiator,
                 security = security,
+                peerProbe = peer.probe,
+                binding = Crypto.hkdfExpand(prk, "xo pw bind", 32),
             )
 
             val myRole = if (initiator) 'I' else 'R'

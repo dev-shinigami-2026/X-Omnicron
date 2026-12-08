@@ -252,8 +252,12 @@ class TransferEngine(
         when (type) {
             "xf_accept" -> onAccept(link, live, message)
             "xf_decline" -> if (live.m.direction == Direction.SEND && !live.m.state.finished) {
-                val storage = message["reason"]?.jsonPrimitive?.contentOrNull == "storage"
-                finish(live, TransferState.DECLINED, if (storage) "Not enough storage on ${live.m.peerName}" else "Declined by ${live.m.peerName}")
+                val reason = message["reason"]?.jsonPrimitive?.contentOrNull
+                finish(live, TransferState.DECLINED, when (reason) {
+                    "storage" -> "Not enough storage on ${live.m.peerName}"
+                    "not_allowed" -> "${live.m.peerName} doesn't accept files from this device. It can be changed there under Permissions."
+                    else -> "Declined by ${live.m.peerName}"
+                })
             }
             "xf_done" -> onItemDone(link, live, message)
             "xf_ok" -> onItemOk(live, message)
@@ -352,6 +356,13 @@ class TransferEngine(
             link.sendControl("xf_decline") { put("id", id); put("reason", "too_many") }
             return
         }
+        // The user's choice for this device: blocked declines, allowed accepts, ask (the default) waits for them.
+        val access = link.access(xo.core.service.Feature.FILES)
+        if (access == xo.core.service.Access.BLOCKED || (access == xo.core.service.Access.ALLOWED && !link.request(xo.core.service.Feature.FILES))) {
+            log("Declined files from ${link.peerName}: not allowed on this device")
+            link.sendControl("xf_decline") { put("id", id); put("reason", "not_allowed") }
+            return
+        }
         val used = HashSet<String>()
         val items = raw.map { e ->
             val o = e.jsonObject
@@ -374,6 +385,7 @@ class TransferEngine(
         log("Incoming \"$title\" from ${link.peerName}: ${items.size} files, ${formatBytes(m.totalBytes)}")
         _events.tryEmit(TransferEvent.Incoming(id, link.peerName, title, items.size, m.totalBytes))
         publish(force = true)
+        if (access == xo.core.service.Access.ALLOWED) accept(id) // Files from this device are always welcome.
     }
 
     private fun sendAccept(live: Live, link: PeerLink) {
