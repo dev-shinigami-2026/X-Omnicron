@@ -33,7 +33,7 @@ import javax.net.ssl.X509ExtendedTrustManager
  * terminated TLS would present a different certificate to each side, so the signatures (and
  * the pairing code) would not match and the connection is refused.
  */
-class TlsIdentity(storageDir: File) {
+class TlsIdentity(storageDir: File, private val store: xo.core.security.SecureStore? = null) {
     private val keyFile = File(storageDir, "tls-key.der")
     private val certFile = File(storageDir, "tls-cert.der")
     val certificate: X509Certificate
@@ -42,7 +42,8 @@ class TlsIdentity(storageDir: File) {
     init {
         storageDir.mkdirs()
         val loaded = runCatching {
-            val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
+            val keyBytes = if (store != null) store.readBytes(keyFile) ?: error("no key") else keyFile.readBytes()
+            val key = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyBytes))
             val cert = parseCert(certFile.readBytes())
             key to cert
         }.getOrNull()
@@ -54,7 +55,7 @@ class TlsIdentity(storageDir: File) {
             val der = SelfSignedCert.create(kp.public.encoded, kp.private, "X Omnicron device")
             privateKey = kp.private
             certificate = parseCert(der)
-            atomicWrite(keyFile, kp.private.encoded)
+            if (store != null) store.writeBytes(keyFile, kp.private.encoded) else atomicWrite(keyFile, kp.private.encoded)
             atomicWrite(certFile, der)
         }
     }

@@ -69,6 +69,9 @@ import xo.core.NodeEvent
 import xo.core.OmnicronNode
 import xo.core.clipboard.ClipboardEvent
 import xo.core.clipboard.ClipboardService
+import xo.core.messages.MessageEvent
+import xo.core.messages.MessageService
+import xo.core.messages.NotificationService
 import xo.core.remote.RemoteControlService
 import xo.core.screen.ScreenShareService
 import xo.core.screen.ScreenSource
@@ -84,6 +87,7 @@ internal enum class Page(val label: String, val icon: ImageVector, val subtitle:
     HOME("Home", XoIcons.Home, "Your devices at a glance"),
     DEVICES("Devices", XoIcons.Laptop, "Pair, connect and manage devices"),
     TRANSFERS("Transfers", XoIcons.Transfers, "Files sent and received"),
+    MESSAGES("Messages", XoIcons.Message, "Text, links and your phone's notifications"),
     SECURITY("Security", XoIcons.Shield, "Who can connect, and what they can do"),
     SETTINGS("Settings", XoIcons.Settings, "Preferences for this computer"),
 }
@@ -99,11 +103,14 @@ internal class AppCtx(
     val settings: DesktopSettings,
     val source: ScreenSource?,
     val usb: UsbBridge,
+    val messages: MessageService,
+    val notifications: NotificationService,
     val toast: (String) -> Unit,
     val go: (Page) -> Unit,
     val openDevice: (String) -> Unit,
     val send: (DeviceView, Boolean) -> Unit,
     val sendFiles: (DeviceView, List<java.io.File>) -> Unit,
+    val openMessages: (String?) -> Unit,
 )
 
 /** Below this width the sidebar becomes an icon rail. */
@@ -122,6 +129,13 @@ fun DesktopApp(
     settings: DesktopSettings,
     source: ScreenSource?,
     usb: UsbBridge,
+    messages: MessageService,
+    notifications: NotificationService,
+    /** Bring the window forward and open a conversation (null: just the Messages page). Set by the tray. */
+    openRequest: kotlinx.coroutines.flow.Flow<String?> = kotlinx.coroutines.flow.emptyFlow(),
+    /** A pop-up outside the window (the system tray), for when the window isn't in front. */
+    popup: (title: String, text: String) -> Unit = { _, _ -> },
+    windowActive: () -> Boolean = { true },
 ) {
     val viewers by screen.viewers.collectAsState()
     val controllers by remote.controllers.collectAsState()
@@ -133,6 +147,33 @@ fun DesktopApp(
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(Page.HOME) }
     var selectedDevice by remember { mutableStateOf<String?>(null) }
+    var messagesPeer by remember { mutableStateOf<String?>(null) }
+    var unread by remember { mutableStateOf(0) }
+    LaunchedEffect(page) { if (page == Page.MESSAGES) unread = 0 }
+    LaunchedEffect(openRequest) { openRequest.collect { id -> if (id != null) messagesPeer = id; page = Page.MESSAGES } }
+    LaunchedEffect(messages) {
+        messages.events.collect { e ->
+            when (e) {
+                is MessageEvent.Received -> {
+                    val m = e.message
+                    if (!windowActive()) popup("Message from ${m.peerName}", m.text.take(200))
+                    if (page != Page.MESSAGES || !windowActive()) unread++
+                    if (page != Page.MESSAGES) scope.launch {
+                        val r = snackbar.showSnackbar("${m.peerName}: ${m.text.take(80)}", actionLabel = "View", duration = androidx.compose.material3.SnackbarDuration.Long)
+                        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) { messagesPeer = m.peerId; page = Page.MESSAGES }
+                    }
+                }
+                is MessageEvent.Refused -> snackbar.showSnackbar("${e.peerName} doesn't accept messages from this computer. They can allow it in its settings.")
+            }
+        }
+    }
+    LaunchedEffect(notifications) {
+        notifications.arrived.collect { n ->
+            if (settings.phonePopups && !(windowActive() && page == Page.MESSAGES)) {
+                popup(listOf(n.app, n.title).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { n.peerName }, n.text.take(200))
+            }
+        }
+    }
 
     fun toast(msg: String) { scope.launch { snackbar.showSnackbar(msg) } }
 
@@ -199,8 +240,9 @@ fun DesktopApp(
     }
 
     val ctx = AppCtx(
-        node, engine, receiveFolder, clipboard, remote, screen, settings, source, usb, ::toast,
+        node, engine, receiveFolder, clipboard, remote, screen, settings, source, usb, messages, notifications, ::toast,
         go = { page = it }, openDevice = { selectedDevice = it; page = Page.DEVICES }, send = ::send, sendFiles = ::sendFiles,
+        openMessages = { id -> if (id != null) messagesPeer = id; page = Page.MESSAGES },
     )
 
     val running = transfers.count { !it.state.finished && it.state != TransferState.INCOMING }
@@ -219,7 +261,7 @@ fun DesktopApp(
         BoxWithConstraints(Modifier.fillMaxSize().padding(pad)) {
             val rail = maxWidth < RailBelow
             Row(Modifier.fillMaxSize()) {
-                Sidebar(page, rail, local, mapOf(Page.HOME to waiting, Page.TRANSFERS to running, Page.SECURITY to alerts)) { page = it }
+                Sidebar(page, rail, local, mapOf(Page.HOME to waiting, Page.TRANSFERS to running, Page.MESSAGES to unread, Page.SECURITY to alerts)) { page = it }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     ControlBanner(controllers.values) { c ->
                         node.setPermission(c.peerId, Feature.REMOTE_CONTROL, false)
@@ -236,6 +278,7 @@ fun DesktopApp(
                                     Page.HOME -> HomePage(ctx, devices, local, transfers)
                                     Page.DEVICES -> DevicesPage(ctx, devices, selectedDevice) { selectedDevice = it }
                                     Page.TRANSFERS -> TransfersPage(ctx, transfers)
+                                    Page.MESSAGES -> MessagesPage(ctx, devices, messagesPeer) { messagesPeer = it }
                                     Page.SECURITY -> SecurityPage(ctx, devices, local)
                                     Page.SETTINGS -> SettingsPage(ctx, local)
                                 }
@@ -540,6 +583,7 @@ internal fun askText(feature: String) = when (feature) {
     Feature.SCREEN -> "see this computer's screen"
     Feature.REMOTE_CONTROL -> "move the mouse and click on this computer"
     Feature.KEYBOARD -> "type on this computer's keyboard"
+    Feature.MESSAGES -> "send you a message"
     Feature.FILES -> "send files to this computer"
     Feature.CLIPBOARD -> "share the clipboard"
     else -> "use $feature"

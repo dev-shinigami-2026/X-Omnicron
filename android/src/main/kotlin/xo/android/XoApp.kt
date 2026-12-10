@@ -13,6 +13,8 @@ import xo.core.transfer.TransferEngine
 import xo.core.clipboard.ClipboardService
 import xo.core.remote.RemoteControlService
 import xo.core.screen.ScreenShareService
+import xo.core.messages.MessageService
+import xo.core.messages.NotificationService
 import java.io.File
 
 class XoApp : Application() {
@@ -27,7 +29,13 @@ class XoApp : Application() {
     val fileAccess by lazy { AndroidFileAccess(this, storageDir) }
 
     /** File transfers. Outlives a node restart: unfinished transfers continue on the next connection. */
-    val transfers by lazy { TransferEngine(storageDir, fileAccess, AndroidTransferHistory(this), logger) }
+    val transfers by lazy { TransferEngine(storageDir, fileAccess, AndroidTransferHistory(this, store), logger, store) }
+
+    /** Seals stored secrets with a key that never leaves the Android Keystore. */
+    private val protector by lazy { runCatching { KeystoreProtector.also { it.protect(byteArrayOf(1)) } }.getOrNull() }
+
+    /** Encrypts everything X Omnicron keeps in its folder (keys, trusted devices, history). */
+    val store by lazy { xo.core.security.SecureStore.open(storageDir, protector, logger) }
 
     val clipboardAccess by lazy { AndroidClipboard(this) }
     val clipboard by lazy { ClipboardService(clipboardAccess, logger) }
@@ -40,6 +48,27 @@ class XoApp : Application() {
 
     /** This phone shows computers' screens; it doesn't share its own (no screen source). */
     val screen by lazy { ScreenShareService(source = null, logger = logger) }
+
+    /** Text and links to and from trusted devices (shown only; kept in memory). */
+    val messages by lazy { MessageService(logger) }
+
+    /** Forwards this phone's notifications to computers the user allowed (needs notification access). */
+    val notifications by lazy { NotificationService(PhoneNotifications, logger) }
+
+    /** Copies of files shared from other apps, kept until they've been sent (see [ShareActivity]). */
+    val outbox by lazy { File(cacheDir, "outbox").apply { mkdirs() } }
+    /** Outbox folder per transfer id: deleted when that transfer ends for good. */
+    val outboxDirs = java.util.concurrent.ConcurrentHashMap<String, File>()
+
+    override fun onCreate() {
+        super.onCreate()
+        PhoneNotifications.init(this)
+        // Shared files are copied here before sending; a day is ample for any transfer to finish.
+        Thread {
+            val old = System.currentTimeMillis() - 86_400_000
+            outbox.listFiles()?.filter { it.lastModified() < old }?.forEach { it.deleteRecursively() }
+        }.start()
+    }
 
     @Synchronized
     fun startNode(): OmnicronNode {
@@ -55,7 +84,7 @@ class XoApp : Application() {
                 // A computer with this phone on a USB cable sets up this tunnel (adb reverse) by itself.
                 tunnelPorts = listOf(xo.core.DEFAULT_USB_TUNNEL_PORT),
                 details = { androidDetails(this) },
-                protector = runCatching { KeystoreProtector.also { it.protect(byteArrayOf(1)) } }.getOrNull(),
+                protector = protector,
             ),
             logger = logger,
         )
@@ -63,6 +92,8 @@ class XoApp : Application() {
         n.register(clipboard)
         n.register(remote)
         n.register(screen)
+        n.register(messages)
+        n.register(notifications)
         n.start()
         _node.value = n
         return n

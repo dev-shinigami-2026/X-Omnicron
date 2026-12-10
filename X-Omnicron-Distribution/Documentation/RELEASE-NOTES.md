@@ -19,8 +19,15 @@ Works fully offline between your own devices: local Wi-Fi, a hotspot or a USB ca
 - USB cable: when the computer has Android platform tools (adb) and the phone has USB debugging on, X Omnicron sets up the cable link itself and prefers it over Wi-Fi. An existing Wi-Fi session moves to the cable when it's plugged in.
 - Optional connection password for pairing new devices. Stored only as a salted PBKDF2 hash (600,000 rounds), sealed with Windows DPAPI or the Android Keystore, and checked with a challenge bound to the encrypted connection, so it is never sent. Five wrong tries lock pairing for 30 seconds, doubling up to 15 minutes. Trusted devices reconnect without it.
 
+**Everyday use**
+- Share from any Android app: choose X Omnicron in the Share menu to send photos, files, text or a link to a connected computer. Files go as a normal transfer; text and links as a message.
+- Messages: send text and links between your devices. A link opens only when you click "Open link"; "Copy" puts the text on the clipboard. Messages are kept in memory only and are gone when the app closes. Allowed by default; can be set to Ask or Blocked per device.
+- Phone notifications on the computer (opt-in): on the phone, allow "See this device's notifications" for a computer and give X Omnicron Android's notification access. New notifications then show on that computer while it is connected, and can be dismissed from there. Ongoing (music, navigation), secret and X Omnicron's own notifications are not sent; nothing is stored on the computer.
+- The computer app can keep running in the system tray when its window is closed, so the phone can still reach it, and (installed Windows app) start when you sign in, without opening the window. Opening X Omnicron again brings back the running window instead of starting a second copy.
+
 **Security**
-- Per-device permissions, each independent: Allowed, Ask every time, or Blocked (files, clipboard, screen, mouse, keyboard).
+- Encrypted storage: private keys, trusted devices, settings, the connection history, saved transfer state and the transfer history (device names, file names, folders) are encrypted with AES-256-GCM. The key is sealed with Windows DPAPI (tied to your Windows account) or the Android Keystore (tied to the phone). On macOS and Linux there is no key store integration yet: the key is kept in an owner-only file, which keeps copied files unreadable but not from someone signed in as you. Data from earlier versions is encrypted the first time this version starts; going back to an older version afterwards means pairing devices again.
+- Per-device permissions, each independent: Allowed, Ask every time, or Blocked (files, messages, clipboard, notifications, screen, mouse, keyboard).
 - Security Center: active sessions with pause and disconnect, "Disconnect all" (with confirmation), alerts, and the protections actually in use.
 - Connection history: one record per session (device, method, start, end, duration, features used), with search, filters, a timeline and a calendar, and CSV/PDF export on the computer.
 - Local records are tamper-evident: each carries the hash of the one before it, and "Check integrity" finds edits. They are not tamper-proof: someone with full access to the device could rewrite them all. Retention: 30, 90 or 365 days, or forever.

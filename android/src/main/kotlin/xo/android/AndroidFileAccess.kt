@@ -97,6 +97,7 @@ class AndroidFileAccess(private val context: Context, storageDir: File) : FileAc
         return saved
     }
 
+    @androidx.annotation.RequiresApi(29) // MediaStore.Downloads; older versions write the file directly.
     private fun deliverToDownloads(part: File, dirs: List<String>, name: String): String {
         val relDir = (listOf(Environment.DIRECTORY_DOWNLOADS, "X Omnicron") + dirs).joinToString("/") + "/"
         val values = ContentValues().apply {

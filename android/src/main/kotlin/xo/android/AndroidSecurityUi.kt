@@ -162,6 +162,8 @@ private fun askVerb(f: String) = when (f) {
     Feature.SCREEN -> "see this screen"
     Feature.REMOTE_CONTROL -> "control this device"
     Feature.KEYBOARD -> "type on this device"
+    Feature.MESSAGES -> "send you a message"
+    Feature.NOTIFICATIONS -> "see your notifications"
     else -> "use ${Feature.label(f).lowercase()}"
 }
 
@@ -171,6 +173,8 @@ internal fun featureIcon(f: String) = when (f) {
     Feature.SCREEN -> XoIcons.Monitor
     Feature.REMOTE_CONTROL -> XoIcons.Mouse
     Feature.KEYBOARD -> XoIcons.Keyboard
+    Feature.MESSAGES -> XoIcons.Message
+    Feature.NOTIFICATIONS -> XoIcons.Bell
     else -> XoIcons.Key
 }
 
@@ -293,7 +297,14 @@ internal fun DeviceInfoScreen(d: DeviceView, node: OmnicronNode, onBack: () -> U
 private fun PhonePermissions(d: DeviceView, node: OmnicronNode) {
     Section("What ${d.name} may do on this phone", XoIcons.Key) {
         Text("Each permission is separate: allowing one never allows another.", style = Xo.Caption, color = Muted)
-        listOf(Feature.FILES, Feature.CLIPBOARD).forEachIndexed { i, f ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        // Re-checked each time the screen comes back (the user may have just changed it in Android's settings).
+        var accessGranted by remember { mutableStateOf(PhoneNotifications.accessGranted(context)) }
+        androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+            accessGranted = PhoneNotifications.accessGranted(context)
+            onPauseOrDispose { }
+        }
+        listOf(Feature.FILES, Feature.MESSAGES, Feature.CLIPBOARD, Feature.NOTIFICATIONS).forEachIndexed { i, f ->
             if (i > 0) HorizontalDivider(color = Xo.Border)
             val a = d.access[f] ?: Feature.default(f)
             Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -309,11 +320,25 @@ private fun PhonePermissions(d: DeviceView, node: OmnicronNode) {
                                     Access.ASK -> "You accept or decline each transfer."
                                     Access.BLOCKED -> "Transfers from ${d.name} are declined."
                                 }
+                                Feature.MESSAGES -> when (a) {
+                                    Access.ALLOWED -> "Text and links from ${d.name} are shown. Links open only if you tap them."
+                                    Access.ASK -> "You're asked before a message from ${d.name} is shown."
+                                    Access.BLOCKED -> "Messages from ${d.name} are refused."
+                                }
+                                Feature.NOTIFICATIONS -> when {
+                                    a != Access.ALLOWED -> "Your notifications stay on this phone."
+                                    !accessGranted -> "Allowed, but Android hasn't given X Omnicron notification access yet."
+                                    else -> "Notifications shown here also appear on ${d.name} while connected, and can be dismissed from there. " +
+                                        "They may include messages and sign-in codes: allow only your own devices."
+                                }
                                 else -> if (a == Access.ALLOWED) "Copied text is shared both ways while connected." else "Copied text stays on this phone."
                             },
-                            style = Xo.Caption, color = Muted,
+                            style = Xo.Caption, color = if (f == Feature.NOTIFICATIONS && a == Access.ALLOWED && !accessGranted) Warn else Muted,
                         )
                     }
+                }
+                if (f == Feature.NOTIFICATIONS && a == Access.ALLOWED && !accessGranted) {
+                    OutlinedButton(onClick = { PhoneNotifications.openAccessSettings(context) }, icon = XoIcons.Bell) { Text("Turn on notification access") }
                 }
                 AccessPicker(if (Feature.canAsk(f)) Access.entries.toList() else listOf(Access.ALLOWED, Access.BLOCKED), a) { node.setAccess(d.id, f, it) }
             }
@@ -439,6 +464,11 @@ internal fun SecurityScreen(node: OmnicronNode, devices: List<DeviceView>, onBac
                 item {
                     Section("Protection on this phone", XoIcons.ShieldCheck) {
                         Check(true, "Encrypted connections", "TLS 1.3 with pinned device keys, and AES-256-GCM per message.")
+                        Check(
+                            node.store.platformProtected, "Encrypted storage",
+                            if (node.store.platformProtected) "Keys, trusted devices and history are encrypted with AES-256-GCM; the key stays in the ${node.store.protection}."
+                            else "Encrypted with AES-256-GCM, but the Android Keystore wasn't available, so the key is in an app-private file.",
+                        )
                         Check(!local.acceptNewPairings || local.passwordEnabled, "New pairings", when {
                             !local.acceptNewPairings -> "Turned off: no new device can pair."
                             local.passwordEnabled -> "Need the code check and your connection password."

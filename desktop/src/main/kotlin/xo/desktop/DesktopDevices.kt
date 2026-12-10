@@ -267,6 +267,7 @@ private fun DeviceDetails(d: DeviceView, ctx: AppCtx, onFullHistory: () -> Unit)
                     DeviceStatus.CONNECTED -> {
                         Button(onClick = { ctx.send(d, false) }, icon = XoIcons.Send) { Text("Send files") }
                         OutlinedButton(onClick = { ctx.send(d, true) }, icon = XoIcons.Folder) { Text("Send folder") }
+                        OutlinedButton(onClick = { ctx.openMessages(d.id) }, icon = XoIcons.Message) { Text("Message") }
                         OutlinedButton(onClick = { ctx.node.suspendSession(d.id, !d.suspended) }, icon = if (d.suspended) XoIcons.Play else XoIcons.Pause) {
                             Text(if (d.suspended) "Resume" else "Pause")
                         }
@@ -414,6 +415,8 @@ private fun PermissionsCard(d: DeviceView, ctx: AppCtx, clip: xo.core.clipboard.
             when (it) {
                 Feature.SCREEN -> ctx.screen.canShare
                 Feature.REMOTE_CONTROL, Feature.KEYBOARD -> ctx.remote.canBeControlled
+                // A computer has no notifications to forward; phones forward theirs (set on the phone).
+                Feature.NOTIFICATIONS -> ctx.notifications.canForward
                 else -> true
             }
         }
@@ -477,6 +480,8 @@ private fun featureIcon(f: String) = when (f) {
     Feature.SCREEN -> XoIcons.Monitor
     Feature.REMOTE_CONTROL -> XoIcons.Mouse
     Feature.KEYBOARD -> XoIcons.Keyboard
+    Feature.MESSAGES -> XoIcons.Message
+    Feature.NOTIFICATIONS -> XoIcons.Bell
     else -> XoIcons.Key
 }
 
@@ -507,6 +512,11 @@ private fun permissionDetail(f: String, a: Access, d: DeviceView, clip: xo.core.
         Access.ALLOWED -> "${d.name} can type text and press keys and shortcuts."
         Access.ASK -> "You're asked when ${d.name} first types."
         Access.BLOCKED -> "${d.name} can't type here."
+    }
+    Feature.MESSAGES -> when (a) {
+        Access.ALLOWED -> "Text and links from ${d.name} are shown under Messages. Links open only if you click them."
+        Access.ASK -> "You're asked before a message from ${d.name} is shown."
+        Access.BLOCKED -> "Messages from ${d.name} are refused."
     }
     else -> a.label
 }

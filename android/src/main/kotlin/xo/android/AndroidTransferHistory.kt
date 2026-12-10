@@ -8,9 +8,11 @@ import xo.core.transfer.Direction
 import xo.core.transfer.HistoryEntry
 import xo.core.transfer.TransferHistory
 import xo.core.transfer.TransferState
+import xo.core.transfer.openedWith
+import xo.core.transfer.sealedWith
 
-/** Transfer history in the app's private SQLite database. */
-class AndroidTransferHistory(context: Context) : TransferHistory {
+/** Transfer history in the app's private SQLite database. With a [store], names, titles and paths are encrypted. */
+class AndroidTransferHistory(context: Context, private val store: xo.core.security.SecureStore? = null) : TransferHistory {
     private val db = object : SQLiteOpenHelper(context, "transfers.db", null, 1) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
@@ -29,7 +31,16 @@ class AndroidTransferHistory(context: Context) : TransferHistory {
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
 
-    override fun add(entry: HistoryEntry) {
+    init {
+        // Rows from an earlier version are plain: encrypt them once.
+        if (store != null) runCatching {
+            val plain = db.readableDatabase.rawQuery("SELECT COUNT(*) FROM transfer_history WHERE title NOT LIKE 'xe1:%'", null).use { c -> c.moveToFirst(); c.getInt(0) }
+            if (plain > 0) recent(Int.MAX_VALUE).forEach(::add)
+        }
+    }
+
+    override fun add(plain: HistoryEntry) {
+        val entry = plain.sealedWith(store)
         val v = ContentValues().apply {
             put("id", entry.id)
             put("peer_id", entry.peerId)
@@ -60,7 +71,7 @@ class AndroidTransferHistory(context: Context) : TransferHistory {
                             fileCount = l("file_count").toInt(), totalBytes = l("total_bytes"),
                             state = TransferState.valueOf(s("state")), startedAt = l("started_at"),
                             finishedAt = l("finished_at"), savedTo = s("saved_to"), error = s("error"),
-                        ),
+                        ).openedWith(store),
                     )
                 }
             }

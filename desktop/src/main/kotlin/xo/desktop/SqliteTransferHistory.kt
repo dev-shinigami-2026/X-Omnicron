@@ -4,12 +4,14 @@ import xo.core.transfer.Direction
 import xo.core.transfer.HistoryEntry
 import xo.core.transfer.TransferHistory
 import xo.core.transfer.TransferState
+import xo.core.transfer.openedWith
+import xo.core.transfer.sealedWith
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
 
-/** Transfer history in a local SQLite database file. */
-class SqliteTransferHistory(file: File) : TransferHistory {
+/** Transfer history in a local SQLite database file. With a [store], names, titles and paths are encrypted. */
+class SqliteTransferHistory(file: File, private val store: xo.core.security.SecureStore? = null) : TransferHistory {
     private val conn: Connection = DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").also { c ->
         c.createStatement().use {
             it.executeUpdate(
@@ -34,8 +36,17 @@ class SqliteTransferHistory(file: File) : TransferHistory {
         }
     }
 
+    init {
+        // Rows from an earlier version are plain: encrypt them once.
+        if (store != null) {
+            val plain = conn.createStatement().use { s -> s.executeQuery("SELECT COUNT(*) FROM transfer_history WHERE title NOT LIKE 'xe1:%'").use { r -> r.next(); r.getInt(1) } }
+            if (plain > 0) recent(Int.MAX_VALUE).forEach(::add)
+        }
+    }
+
     @Synchronized
-    override fun add(entry: HistoryEntry) {
+    override fun add(plain: HistoryEntry) {
+        val entry = plain.sealedWith(store)
         conn.prepareStatement(
             "INSERT OR REPLACE INTO transfer_history VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
         ).use { p ->
@@ -76,7 +87,7 @@ class SqliteTransferHistory(file: File) : TransferHistory {
                                 finishedAt = r.getLong("finished_at"),
                                 savedTo = r.getString("saved_to"),
                                 error = r.getString("error"),
-                            ),
+                            ).openedWith(store),
                         )
                     }
                 }

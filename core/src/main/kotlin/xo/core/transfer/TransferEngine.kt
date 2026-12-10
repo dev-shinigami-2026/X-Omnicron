@@ -56,6 +56,8 @@ class TransferEngine(
     private val files: FileAccess,
     private val history: TransferHistory,
     private val logger: (String) -> Unit = {},
+    /** Encrypts the saved state of unfinished transfers (file names, sizes, where they come from). */
+    private val store: xo.core.security.SecureStore? = null,
 ) : PeerService {
     override val channel = 1
     override val controlPrefix = "xf_"
@@ -672,16 +674,21 @@ class TransferEngine(
         if (m.state.finished && m.state != TransferState.FAILED) return
         runCatching {
             val f = manifestFile(m.id)
-            val tmp = File(dir, "${m.id}.tmp")
-            tmp.writeText(json.encodeToString(TransferManifest.serializer(), m))
-            java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            val text = json.encodeToString(TransferManifest.serializer(), m)
+            if (store != null) {
+                store.writeText(f, text)
+            } else {
+                val tmp = File(dir, "${m.id}.tmp")
+                tmp.writeText(text)
+                java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         }.onFailure { log("Could not save transfer state: ${it.message}") }
     }
 
     private fun loadSaved() {
         val known = HashSet<String>()
         dir.listFiles { f -> f.name.endsWith(".json") }?.forEach { f ->
-            val m = runCatching { json.decodeFromString(TransferManifest.serializer(), f.readText()) }.getOrNull()
+            val m = runCatching { json.decodeFromString(TransferManifest.serializer(), (if (store != null) store.readText(f) else f.readText())!!) }.getOrNull()
             if (m == null) {
                 f.delete()
                 return@forEach

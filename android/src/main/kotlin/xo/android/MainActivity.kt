@@ -73,6 +73,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import xo.core.transfer.Direction
 import xo.core.clipboard.ClipboardEvent
 import xo.core.clipboard.ClipboardPeer
+import xo.core.messages.MessageEvent
 import xo.core.remote.ControlTarget
 import xo.core.screen.DisplayInfo
 import xo.core.screen.ScreenTarget
@@ -97,6 +98,22 @@ class MainActivity : ComponentActivity() {
     private val messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private var sendTarget: DeviceView? = null
     private val destinationLabel = mutableStateOf("")
+    /** Device whose conversation to open (from a message notification). */
+    private val openMessages = mutableStateOf<String?>(null)
+
+    override fun onResume() { super.onResume(); visible = true }
+    override fun onPause() { super.onPause(); visible = false }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_MESSAGES)?.let { openMessages.value = it }
+    }
+
+    companion object {
+        /** X Omnicron is on screen: no need to notify about a message, it shows here. */
+        @Volatile var visible = false
+        const val EXTRA_MESSAGES = "xo.android.MESSAGES"
+    }
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         val d = sendTarget ?: return@registerForActivityResult
@@ -165,6 +182,7 @@ class MainActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
         startService()
+        intent?.getStringExtra(EXTRA_MESSAGES)?.let { openMessages.value = it }
         destinationLabel.value = app.fileAccess.destinationLabel()
         val transferUi = TransferUi(
             engine = app.transfers,
@@ -182,6 +200,7 @@ class MainActivity : ComponentActivity() {
             remote = app.remote,
             screen = app.screen,
             onSendClipboard = { d -> app.clipboard.sendNow(d.id, app.clipboardAccess.read()) },
+            onMessage = { d -> openMessages.value = d.id },
         )
         setContent {
             val s = app.settings
@@ -198,7 +217,7 @@ class MainActivity : ComponentActivity() {
                 if (current == null) {
                     StoppedScreen(onStart = ::startService)
                 } else {
-                    PhoneApp(current, transferUi, app.settings, onStop = ::stopService)
+                    PhoneApp(current, transferUi, app.settings, app, openMessages, onStop = ::stopService)
                 }
             }
         }
@@ -226,7 +245,26 @@ private fun StoppedScreen(onStart: () -> Unit) {
 }
 
 @Composable
-private fun PhoneApp(node: OmnicronNode, tx: TransferUi, settings: AndroidSettings, onStop: () -> Unit) {
+private fun PhoneApp(node: OmnicronNode, tx: TransferUi, settings: AndroidSettings, app: XoApp, openMessages: androidx.compose.runtime.MutableState<String?>, onStop: () -> Unit) {
+    val snackbar = remember { SnackbarHostState() }
+    var showMessages by remember { mutableStateOf(false) }
+    var messagesPeer by remember { mutableStateOf<String?>(null) }
+    var unread by remember { mutableStateOf(0) }
+    LaunchedEffect(openMessages.value) {
+        openMessages.value?.let { messagesPeer = it; showMessages = true; openMessages.value = null }
+    }
+    LaunchedEffect(app.messages) {
+        app.messages.events.collect { e ->
+            when (e) {
+                is MessageEvent.Received -> if (!showMessages) {
+                    unread++
+                    val r = snackbar.showSnackbar("${e.message.peerName}: ${e.message.text.take(80)}", actionLabel = "View", duration = androidx.compose.material3.SnackbarDuration.Long)
+                    if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) { messagesPeer = e.message.peerId; showMessages = true }
+                }
+                is MessageEvent.Refused -> snackbar.showSnackbar("${e.peerName} doesn't accept messages from this phone")
+            }
+        }
+    }
     var showSettings by remember { mutableStateOf(false) }
     val devices by node.devices.collectAsStateWithLifecycle()
     val transfers by tx.engine.transfers.collectAsStateWithLifecycle()
@@ -239,7 +277,6 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, settings: AndroidSettin
     var viewing by remember { mutableStateOf<Pair<String, DisplayInfo>?>(null) }
     val local by node.local.collectAsStateWithLifecycle()
     val securityLog by node.securityLog.events.collectAsStateWithLifecycle()
-    val snackbar = remember { SnackbarHostState() }
     var renameTarget by remember { mutableStateOf<DeviceView?>(null) }
     var revokeTarget by remember { mutableStateOf<DeviceView?>(null) }
     var asking by remember { mutableStateOf<Triple<String, String, String>?>(null) }
@@ -301,6 +338,11 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, settings: AndroidSettin
         return
     }
     asking?.let { (id, name, feature) -> AccessDialog(id, name, feature, node) { asking = null } }
+    if (showMessages) {
+        LaunchedEffect(Unit) { unread = 0 }
+        MessagesScreen(app.messages, devices, messagesPeer, app.clipboardAccess) { showMessages = false }
+        return
+    }
     if (showSettings) {
         SettingsScreen(settings, screens.values, node) { showSettings = false }
         return
@@ -332,6 +374,10 @@ private fun PhoneApp(node: OmnicronNode, tx: TransferUi, settings: AndroidSettin
                 Box {
                     XoIconButton(XoIcons.Shield, "Security", { showSecurity = true })
                     if (alerts > 0) Dot(Bad, 9.dp)
+                }
+                Box {
+                    XoIconButton(XoIcons.Message, if (unread > 0) "Messages, $unread new" else "Messages", { messagesPeer = null; showMessages = true })
+                    if (unread > 0) Dot(Accent, 9.dp)
                 }
                 XoIconButton(XoIcons.Settings, "Settings", { showSettings = true })
             }
@@ -591,6 +637,7 @@ private fun DeviceCard(
                     DeviceStatus.CONNECTED -> {
                         Button(onClick = { tx.onSendFiles(d) }, icon = XoIcons.Send) { Text("Send files") }
                         OutlinedButton(onClick = { tx.onSendFolder(d) }, icon = XoIcons.Folder) { Text("Send folder") }
+                        OutlinedButton(onClick = { tx.onMessage(d) }, icon = XoIcons.Message) { Text("Message") }
                         OutlinedButton(onClick = { node.disconnect(d.id) }, icon = XoIcons.Unlink) { Text("Disconnect") }
                     }
                     DeviceStatus.DISCONNECTED -> {

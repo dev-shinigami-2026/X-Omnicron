@@ -36,6 +36,20 @@ class DesktopSettings(dataDir: File) {
     fun changeAccent(a: xo.core.AccentChoice) { accent = a; save() }
     fun changeUsbBridge(on: Boolean) { usbBridge = on; save() }
 
+    /** Show a pop-up for each new phone notification while the window isn't in front. */
+    var phonePopups by mutableStateOf(props.getProperty("phone.popups")?.toBooleanStrictOrNull() ?: true)
+        private set
+    /** Closing the window keeps X Omnicron running in the system tray (where there is one). */
+    var keepInTray by mutableStateOf(props.getProperty("tray.keep")?.toBooleanStrictOrNull() ?: true)
+        private set
+    /** The "still running in the tray" tip was shown once. */
+    var trayTipShown by mutableStateOf(props.getProperty("tray.tip")?.toBooleanStrictOrNull() ?: false)
+        private set
+
+    fun changePhonePopups(on: Boolean) { phonePopups = on; save() }
+    fun changeKeepInTray(on: Boolean) { keepInTray = on; save() }
+    fun markTrayTipShown() { trayTipShown = true; save() }
+
     val scale: Float get() = if (scalePreset == UiScale.CUSTOM) customScale else scalePreset.scale
 
     fun choosePreset(preset: UiScale) {
@@ -62,6 +76,9 @@ class DesktopSettings(dataDir: File) {
         props.setProperty("theme", theme.id)
         props.setProperty("accent", accent.id)
         props.setProperty("usb.bridge", usbBridge.toString())
+        props.setProperty("phone.popups", phonePopups.toString())
+        props.setProperty("tray.keep", keepInTray.toString())
+        props.setProperty("tray.tip", trayTipShown.toString())
         runCatching {
             file.parentFile?.mkdirs()
             file.outputStream().use { props.store(it, "X Omnicron interface settings") }

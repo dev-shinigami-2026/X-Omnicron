@@ -41,7 +41,7 @@ data class TrustedDevice(
 }
 
 /** Persistent list of paired devices. All writes are atomic (temp file + rename). */
-class TrustStore(private val file: File) {
+class TrustStore(private val file: File, private val store: xo.core.security.SecureStore? = null) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     private val map = LinkedHashMap<String, TrustedDevice>()
 
@@ -75,7 +75,8 @@ class TrustStore(private val file: File) {
     private fun load() {
         if (!file.exists()) return
         try {
-            json.decodeFromString<List<TrustedDevice>>(file.readText()).forEach { d ->
+            val text = if (store != null) store.readText(file) ?: return else file.readText()
+            json.decodeFromString<List<TrustedDevice>>(text).forEach { d ->
                 // Never trust an entry whose ID doesn't match its pinned key.
                 if (runCatching { Crypto.deviceId(Crypto.unb64(d.publicKey)) == d.id }.getOrDefault(false)) map[d.id] = d
             }
@@ -85,6 +86,7 @@ class TrustStore(private val file: File) {
     }
 
     private fun save() {
+        if (store != null) return store.writeText(file, json.encodeToString(map.values.toList()))
         file.parentFile?.mkdirs()
         val tmp = File(file.path + ".tmp")
         tmp.writeText(json.encodeToString(map.values.toList()))

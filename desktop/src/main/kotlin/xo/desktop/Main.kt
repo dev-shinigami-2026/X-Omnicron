@@ -1,7 +1,20 @@
 package xo.desktop
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.res.useResource
+import androidx.compose.ui.window.Notification
+import androidx.compose.ui.window.Tray
+import androidx.compose.ui.window.isTraySupported
+import androidx.compose.ui.window.rememberTrayState
+import kotlinx.coroutines.flow.MutableSharedFlow
+import xo.core.messages.MessageService
+import xo.core.messages.NotificationService
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -11,6 +24,7 @@ import xo.core.DEFAULT_TCP_PORT
 import xo.core.NodeConfig
 import xo.core.OmnicronNode
 import xo.core.identity.FileIdentity
+import xo.core.security.SecureStore
 import xo.core.clipboard.ClipboardService
 import xo.core.remote.RemoteControlService
 import xo.core.screen.ScreenShareService
@@ -40,21 +54,28 @@ class ReceiveFolder(dataDir: File) {
  * Optional arguments (useful for running two instances on one computer):
  *   --data-dir=PATH   where identity, trusted devices and settings are stored
  *   --port=N          TCP port to listen on (default 47821)
+ *   --minimized       start in the system tray without opening the window (used when starting with Windows)
  */
 fun main(args: Array<String>) {
     // Also set in the launcher's JVM args; repeated here for runs from an IDE.
     System.setProperty("java.net.preferIPv4Stack", "true")
+    val minimized = "--minimized" in args
     val opts = args.mapNotNull { a ->
         a.removePrefix("--").split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] }
     }.toMap()
     val dataDir = File(opts["data-dir"] ?: defaultDataDir())
     val port = opts["port"]?.toIntOrNull() ?: DEFAULT_TCP_PORT
+    // Already running (perhaps only in the tray): bring that window forward instead.
+    val instance = SingleInstance.acquire(dataDir) ?: return
 
     // Filled in below; read only when another device asks for this computer's details.
     var canShare = false
     var canBeControlled = false
+    // Everything kept in the data folder is encrypted; the key is sealed with DPAPI on Windows.
+    val protector = desktopProtector()
+    val store = SecureStore.open(dataDir, protector) { println(it) }
     val node = OmnicronNode(
-        identity = FileIdentity(dataDir),
+        identity = FileIdentity(dataDir, store),
         storageDir = dataDir,
         defaultName = computerName(),
         os = osDescription(),
@@ -64,7 +85,7 @@ fun main(args: Array<String>) {
             // --mdns=off disables mDNS (e.g. a second instance on the same computer).
             mdns = if (opts["mdns"] == "off") null else JmdnsPlatform { println(it) },
             details = { desktopDetails(screenCapable = canShare, controllable = canBeControlled) },
-            protector = desktopProtector(),
+            protector = protector,
         ),
         logger = { println(it) },
     )
@@ -72,8 +93,9 @@ fun main(args: Array<String>) {
     val transfers = TransferEngine(
         storageDir = dataDir,
         files = LocalFileAccess({ receiveFolder.current }, File(dataDir, "parts")),
-        history = SqliteTransferHistory(File(dataDir, "history.db")),
+        history = SqliteTransferHistory(File(dataDir, "history.db"), store),
         logger = { println(it) },
+        store = store,
     )
     node.register(transfers)
     val clipboardAccess = AwtClipboard { println(it) }
@@ -86,6 +108,10 @@ fun main(args: Array<String>) {
     val screenSource = createScreenSource(settings) { println(it) }
     val screen = ScreenShareService(screenSource) { println(it) }
     node.register(screen)
+    val messages = MessageService { println(it) }
+    node.register(messages)
+    val notifications = NotificationService(source = null) { println(it) }
+    node.register(notifications)
     canShare = screen.canShare
     canBeControlled = remote.canBeControlled
     node.start()
@@ -93,25 +119,72 @@ fun main(args: Array<String>) {
     usb.setEnabled(settings.usbBridge)
     usb.start()
 
+    val showRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    instance.listen { showRequests.tryEmit(Unit) }
+    val openMessages = MutableSharedFlow<String?>(extraBufferCapacity = 4)
+
     application {
+        val tray = isTraySupported
+        var visible by remember { mutableStateOf(!(minimized && tray)) }
+        val trayState = rememberTrayState()
+        val icon = remember { BitmapPainter(useResource("xo-icon.png", ::loadImageBitmap)) }
+        fun quit() {
+            usb.stop()
+            node.stop()
+            instance.close()
+            exitApplication()
+        }
+        LaunchedEffect(Unit) { showRequests.collect { visible = true } }
+        if (tray) {
+            Tray(
+                icon = icon, state = trayState, tooltip = "X Omnicron",
+                onAction = { visible = true },
+                menu = {
+                    Item("Open X Omnicron", onClick = { visible = true })
+                    Item("Messages", onClick = { visible = true; openMessages.tryEmit(null) })
+                    Separator()
+                    Item("Quit X Omnicron", onClick = ::quit)
+                },
+            )
+        }
         Window(
             onCloseRequest = {
-                usb.stop()
-                node.stop()
-                exitApplication()
+                if (tray && settings.keepInTray) {
+                    visible = false
+                    if (!settings.trayTipShown) {
+                        settings.markTrayTipShown()
+                        trayState.sendNotification(Notification("X Omnicron is still running", "Your devices can still reach this computer. To quit, right-click the X Omnicron icon in the tray.", Notification.Type.Info))
+                    }
+                } else {
+                    quit()
+                }
             },
+            visible = visible,
             title = "X Omnicron",
+            icon = icon,
             state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
         ) {
             // Small laptops can shrink the window a long way; below this the layout would have to clip.
             LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(560, 520) }
+            LaunchedEffect(visible) {
+                if (visible) {
+                    if (window.extendedState == java.awt.Frame.ICONIFIED) window.extendedState = java.awt.Frame.NORMAL
+                    window.toFront()
+                    window.requestFocus()
+                }
+            }
             val dark = when (settings.theme) {
                 xo.core.ThemeChoice.SYSTEM -> androidx.compose.foundation.isSystemInDarkTheme()
                 xo.core.ThemeChoice.DARK -> true
                 xo.core.ThemeChoice.LIGHT -> false
             }
             XoTheme(settings.scale, dark, settings.accent, reducedMotion = remember { systemReducedMotion() }) {
-                DesktopApp(node, transfers, receiveFolder, clipboard, remote, screen, settings, screenSource, usb)
+                DesktopApp(
+                    node, transfers, receiveFolder, clipboard, remote, screen, settings, screenSource, usb, messages, notifications,
+                    openRequest = openMessages,
+                    popup = { title, text -> if (tray) trayState.sendNotification(Notification(title, text, Notification.Type.None)) },
+                    windowActive = { window.isVisible && window.isActive },
+                )
             }
         }
     }

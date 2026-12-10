@@ -46,7 +46,8 @@ enum class Access(val label: String) {
 
 /**
  * Features that need the user's permission per device. After pairing everything is blocked,
- * except receiving files, which asks every time (as it always did).
+ * except receiving files, which asks every time, and messages, which are allowed (they are
+ * only shown).
  */
 object Feature {
     /** Send files to this device. */
@@ -59,9 +60,13 @@ object Feature {
     const val REMOTE_CONTROL = "remote_control"
     /** Let the device see this computer's screen (mirror or extended display). */
     const val SCREEN = "screen"
+    /** Send text messages and links here. */
+    const val MESSAGES = "messages"
+    /** Let the device see this device's notifications (a phone forwarding them to a computer). */
+    const val NOTIFICATIONS = "notifications"
 
     /** In the order settings show them. */
-    val ALL = listOf(FILES, CLIPBOARD, SCREEN, REMOTE_CONTROL, KEYBOARD)
+    val ALL = listOf(FILES, MESSAGES, CLIPBOARD, NOTIFICATIONS, SCREEN, REMOTE_CONTROL, KEYBOARD)
 
     fun label(f: String) = when (f) {
         FILES -> "Send files here"
@@ -69,6 +74,8 @@ object Feature {
         SCREEN -> "See this screen (mirror or second monitor)"
         REMOTE_CONTROL -> "Control the mouse"
         KEYBOARD -> "Type on the keyboard"
+        MESSAGES -> "Send messages and links here"
+        NOTIFICATIONS -> "See this device's notifications"
         else -> f
     }
 
@@ -78,14 +85,22 @@ object Feature {
         SCREEN -> "Screen"
         REMOTE_CONTROL -> "Mouse"
         KEYBOARD -> "Keyboard"
+        MESSAGES -> "Messages"
+        NOTIFICATIONS -> "Notifications"
         else -> f
     }
 
     /** What a feature is set to when the user hasn't chosen. */
-    fun default(f: String) = if (f == FILES) Access.ASK else Access.BLOCKED
+    fun default(f: String) = when (f) {
+        FILES -> Access.ASK
+        // A message is only shown; nothing opens unless the user chooses to.
+        MESSAGES -> Access.ALLOWED
+        else -> Access.BLOCKED
+    }
 
     /** Whether "ask every time" makes sense for [f]. */
-    fun canAsk(f: String) = f != CLIPBOARD // The clipboard changes all the time: asking each time would be useless.
+    // The clipboard and notifications change all the time: asking each time would be useless.
+    fun canAsk(f: String) = f != CLIPBOARD && f != NOTIFICATIONS
 }
 
 /**

@@ -49,6 +49,7 @@ class TransferUi(
     val remote: xo.core.remote.RemoteControlService,
     val screen: xo.core.screen.ScreenShareService,
     val onSendClipboard: (xo.core.DeviceView) -> Unit,
+    val onMessage: (xo.core.DeviceView) -> Unit,
 )
 
 @Composable

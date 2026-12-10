@@ -71,19 +71,21 @@ class OmnicronNode(
         storageDir.mkdirs()
     }
 
-    private val trust = TrustStore(File(storageDir, "trusted-devices.json"))
+    /** Encrypts everything this node keeps on disk (see [xo.core.security.SecureStore]). */
+    val store = xo.core.security.SecureStore.open(storageDir, config.protector, logger)
+    private val trust = TrustStore(File(storageDir, "trusted-devices.json"), store)
     /** This device's TLS key and certificate (created on first start). */
-    private val tls = xo.core.net.TlsIdentity(storageDir)
+    private val tls = xo.core.net.TlsIdentity(storageDir, store)
     private val settingsFile = File(storageDir, "settings.json")
     @Volatile private var settings: NodeSettings = loadSettings(defaultName)
 
     /** The optional connection password other devices must know to pair with this one. */
     val password = xo.core.security.ConnectionPassword(File(storageDir, "connection-password.json"), config.protector)
     /** Connection history and security events, kept only on this device. */
-    val securityLog = xo.core.security.SecurityLog(File(storageDir, "security-log.jsonl"))
+    val securityLog = xo.core.security.SecurityLog(File(storageDir, "security-log.jsonl"), store)
     private val revokedFile = File(storageDir, "revoked-devices.txt")
     private val revoked: MutableSet<String> = ConcurrentHashMap.newKeySet<String>().apply {
-        runCatching { if (revokedFile.isFile) addAll(revokedFile.readLines().map { it.trim() }.filter { it.isNotEmpty() }) }
+        runCatching { store.readText(revokedFile)?.let { addAll(it.lines().map { l -> l.trim() }.filter { l -> l.isNotEmpty() }) } }
     }
 
     private val sessions = ConcurrentHashMap<String, Session>()
@@ -844,7 +846,7 @@ class OmnicronNode(
     )
 
     private fun saveRevoked() {
-        runCatching { revokedFile.writeText(revoked.joinToString("\n")) }
+        runCatching { store.writeText(revokedFile, revoked.joinToString("\n")) }
     }
 
     private fun refreshLocal(force: Boolean = false) {
@@ -867,13 +869,13 @@ class OmnicronNode(
     private fun now() = System.currentTimeMillis()
 
     private fun loadSettings(defaultName: String): NodeSettings = try {
-        if (settingsFile.exists()) json.decodeFromString<NodeSettings>(settingsFile.readText()) else NodeSettings(defaultName.take(64))
+        store.readText(settingsFile)?.let { json.decodeFromString<NodeSettings>(it) } ?: NodeSettings(defaultName.take(64))
     } catch (e: Exception) {
         NodeSettings(defaultName.take(64))
     }
 
     private fun saveSettings() {
-        runCatching { settingsFile.writeText(json.encodeToString(settings)) }
+        runCatching { store.writeText(settingsFile, json.encodeToString(settings)) }
             .onFailure { emit(NodeEvent.Error("Could not save settings: ${it.message}")) }
     }
 

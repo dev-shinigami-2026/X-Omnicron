@@ -28,8 +28,11 @@ interface DeviceIdentity {
 
 val DeviceIdentity.deviceId: String get() = Crypto.deviceId(publicKey)
 
-/** File-backed identity used on desktop platforms. */
-class FileIdentity(dir: File) : DeviceIdentity {
+/**
+ * File-backed identity used on desktop platforms. With a [store], the private key is kept
+ * encrypted (and a plain key from an earlier version is encrypted on first start).
+ */
+class FileIdentity(dir: File, private val store: xo.core.security.SecureStore? = null) : DeviceIdentity {
     private val privateKey: PrivateKey
     override val publicKey: ByteArray
 
@@ -37,12 +40,13 @@ class FileIdentity(dir: File) : DeviceIdentity {
         dir.mkdirs()
         val keyFile = File(dir, "identity.key")
         val pubFile = File(dir, "identity.pub")
-        if (keyFile.exists() && pubFile.exists()) {
-            privateKey = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyFile.readBytes()))
+        val existing = if (keyFile.exists() && pubFile.exists()) (store?.readBytes(keyFile) ?: keyFile.takeIf { store == null }?.readBytes()) else null
+        if (existing != null) {
+            privateKey = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(existing))
             publicKey = pubFile.readBytes()
         } else {
             val kp = Crypto.generateEcKeyPair()
-            writeOwnerOnly(keyFile.toPath(), kp.private.encoded)
+            if (store != null) store.writeBytes(keyFile, kp.private.encoded) else writeOwnerOnly(keyFile.toPath(), kp.private.encoded)
             pubFile.writeBytes(kp.public.encoded)
             privateKey = kp.private
             publicKey = kp.public.encoded

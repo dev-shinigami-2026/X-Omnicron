@@ -96,7 +96,8 @@ data class SessionRecord(
  * or cut records off the end. Removing old history (retention) starts a new chain whose first
  * record names the hash it continues from.
  */
-class SecurityLog(private val file: File) {
+/** With a [store], each line is encrypted on its own (so records can still be appended). */
+class SecurityLog(private val file: File, private val store: SecureStore? = null) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false }
     private val records = ArrayList<SecurityEvent>()
     private val _events = MutableStateFlow<List<SecurityEvent>>(emptyList())
@@ -135,7 +136,7 @@ class SecurityLog(private val file: File) {
         records += e
         runCatching {
             file.parentFile?.mkdirs()
-            file.appendText(json.encodeToString(e) + "\n")
+            file.appendText(line(e) + "\n")
         }
         _events.value = records.toList()
         return e
@@ -204,19 +205,32 @@ class SecurityLog(private val file: File) {
         records += out
         runCatching {
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(out.joinToString("") { json.encodeToString(it) + "\n" })
+            tmp.writeText(out.joinToString("") { line(it) + "\n" })
             file.delete()
             tmp.renameTo(file)
         }
         _events.value = records.toList()
     }
 
+    private fun line(e: SecurityEvent): String = json.encodeToString(e).let { store?.seal(it, file.name) ?: it }
+
     private fun load() {
         if (!file.isFile) return
+        var plain = 0
         file.forEachLine { line ->
-            if (line.isNotBlank()) runCatching { json.decodeFromString<SecurityEvent>(line) }.getOrNull()?.let(records::add)
+            if (line.isBlank()) return@forEachLine
+            if (!SecureStore.isSealed(line)) plain++
+            val text = if (store != null) store.open(line, file.name) else line
+            text?.let { runCatching { json.decodeFromString<SecurityEvent>(it) }.getOrNull() }?.let(records::add)
         }
         _events.value = records.toList()
+        // Records written by an earlier version: encrypt them now (same records, same chain).
+        if (store != null && plain > 0) runCatching {
+            val tmp = File(file.path + ".tmp")
+            tmp.writeText(records.joinToString("") { line(it) + "\n" })
+            file.delete()
+            tmp.renameTo(file)
+        }
     }
 
     private fun hashOf(e: SecurityEvent): String =

@@ -34,6 +34,38 @@
             </intent-filter>
         </activity>
 
+        <!-- "X Omnicron" in the Share menu of other apps: files, text and links. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:label="X Omnicron"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+
+        <!-- Reads notifications only after the user turns on notification access in Android's
+             settings, and forwards them only to devices the user allowed. -->
+        <service
+            android:name=".XoNotificationListener"
+            android:exported="true"
+            android:label="X Omnicron"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".NodeService"
             android:exported="false"

@@ -123,6 +123,12 @@ private fun Overview(ctx: AppCtx, devices: List<DeviceView>, local: LocalState, 
 
         DetailSection("Protection on this computer", XoIcons.Shield) {
             Check(true, "Connections are encrypted", "TLS 1.3 plus AES-256-GCM, with fresh keys for every connection. Always on.")
+            Check(
+                ctx.node.store.platformProtected, "Stored data is encrypted",
+                "Keys, trusted devices, connection history and transfer records are encrypted with AES-256-GCM. " +
+                    if (ctx.node.store.platformProtected) "The key is sealed with ${ctx.node.store.protection}, tied to your account on this computer."
+                    else "This system offers no key store X Omnicron can use yet, so the key is kept in an owner-only file: it keeps copied files unreadable, not someone signed in as you.",
+            )
             Check(true, "Devices prove who they are", "Each device has its own key. A paired device's key is pinned, so another device can't pretend to be it.")
             Check(local.passwordEnabled, "Connection password", if (local.passwordEnabled) "On: a new device must know it to pair." else "Off: pairing needs only your approval and matching codes.") {
                 TextButton(onClick = { open(SecTab.PASSWORD) }) { Text(if (local.passwordEnabled) "Manage" else "Set up") }

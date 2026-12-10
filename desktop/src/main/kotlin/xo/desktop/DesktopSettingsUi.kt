@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -308,6 +309,35 @@ private fun Connections(ctx: AppCtx, local: LocalState) {
             "Off: only devices you already trust can connect. On: new devices can ask, and you approve each one.",
             local.acceptNewPairings, { ctx.node.setAcceptNewPairings(it) },
         )
+    }
+    DetailSection("Running in the background", XoIcons.Power) {
+        if (androidx.compose.ui.window.isTraySupported) {
+            SettingSwitch(
+                "Keep running when the window is closed",
+                "Closing the window leaves X Omnicron in the system tray, so your phone can still send files and messages here. Quit from the tray icon.",
+                ctx.settings.keepInTray, ctx.settings::changeKeepInTray,
+            )
+        } else {
+            Text("This desktop has no system tray, so closing the window quits X Omnicron.", style = Xo.Caption, color = Xo.Subtle)
+        }
+        if (Autostart.supported) {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var autostart by remember { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(Unit) { autostart = withContext(Dispatchers.IO) { Autostart.isEnabled() } }
+            SettingSwitch(
+                "Start when I sign in to Windows",
+                "Starts in the tray, without opening the window. Only for your Windows account; no administrator rights needed.",
+                autostart == true,
+                { on ->
+                    scope.launch {
+                        val ok = withContext(Dispatchers.IO) { Autostart.setEnabled(on) }
+                        autostart = withContext(Dispatchers.IO) { Autostart.isEnabled() }
+                        if (!ok) ctx.toast("Couldn't change the startup setting")
+                    }
+                },
+                enabled = autostart != null,
+            )
+        }
     }
     DetailSection("USB cable", XoIcons.Usb) {
         SettingSwitch(

@@ -22,6 +22,8 @@ import xo.core.DeviceStatus
 import xo.core.transfer.TransferEvent
 import xo.core.transfer.TransferState
 import xo.core.transfer.formatBytes
+import xo.core.messages.MessageEvent
+import xo.core.messages.TextMessage
 
 /**
  * Keeps X Omnicron reachable while the app is in the background. The persistent
@@ -48,7 +50,14 @@ class NodeService : Service() {
         val app = application as XoApp
         val node = app.startNode()
         scope.launch {
-            app.transfers.events.collect { e -> notifyTransfer(e) }
+            app.transfers.events.collect { e ->
+                notifyTransfer(e)
+                // Shared-file copies are no longer needed once a transfer ends for good (a failed one may resume).
+                if (e is TransferEvent.Finished && e.state != TransferState.FAILED) app.outboxDirs.remove(e.id)?.deleteRecursively()
+            }
+        }
+        scope.launch {
+            app.messages.events.collect { e -> if (e is MessageEvent.Received && !MainActivity.visible) notifyMessage(e.message) }
         }
         scope.launch {
             node.devices.collect { list ->
@@ -85,6 +94,30 @@ class NodeService : Service() {
                 description = "Incoming files waiting for your answer, and finished transfers"
             },
         )
+        nm.createNotificationChannel(
+            NotificationChannel(MESSAGE_CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Text and links sent from your other devices"
+            },
+        )
+    }
+
+    private fun notifyMessage(m: TextMessage) {
+        val open = PendingIntent.getActivity(
+            this, 3, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_MESSAGES, m.peerId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val b = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("Message from ${m.peerName}")
+            .setContentText(m.text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(m.text))
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        m.link?.let { url ->
+            val view = PendingIntent.getActivity(this, 4, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(0, "Open link", view)
+        }
+        runCatching { getSystemService(NotificationManager::class.java).notify(m.id.hashCode(), b.build()) }
     }
 
     private fun buildNotification(connected: Int): Notification {
@@ -140,6 +173,7 @@ class NodeService : Service() {
 
     companion object {
         private const val TRANSFER_CHANNEL_ID = "xo_transfers"
+        private const val MESSAGE_CHANNEL_ID = "xo_messages"
         private const val CHANNEL_ID = "xo_status"
         private const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "xo.android.STOP"
