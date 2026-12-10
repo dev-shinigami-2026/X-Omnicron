@@ -108,7 +108,7 @@ fun main(args: Array<String>) {
     val screenSource = createScreenSource(settings) { println(it) }
     val screen = ScreenShareService(screenSource) { println(it) }
     node.register(screen)
-    val messages = MessageService { println(it) }
+    val messages = MessageService(logger = { println(it) })
     node.register(messages)
     val notifications = NotificationService(source = null) { println(it) }
     node.register(notifications)

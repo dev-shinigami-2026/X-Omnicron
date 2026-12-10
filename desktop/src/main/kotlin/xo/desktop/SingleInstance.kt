@@ -67,25 +67,37 @@ class SingleInstance private constructor(private val lock: FileLock, private val
  * where the launcher's path is known.
  */
 object Autostart {
-    private const val KEY = """HKCU\Software\Microsoft\Windows\CurrentVersion\Run"""
+    private const val KEY = """Software\Microsoft\Windows\CurrentVersion\Run"""
     private const val NAME = "X Omnicron"
+    private val HKCU get() = com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER
+    private val windows = System.getProperty("os.name").orEmpty().startsWith("Windows")
 
-    /** The installed launcher (set by the packaged app); null when run from a build. */
-    private val launcher: String? get() = System.getProperty("jpackage.app-path")?.takeIf { File(it).isFile }
+    /** The installed launcher; null when run from a build (java.exe), where starting at sign-in makes no sense. */
+    internal val launcher: String? by lazy {
+        listOfNotNull(System.getProperty("jpackage.app-path"), ProcessHandle.current().info().command().orElse(null))
+            .map(::File).firstOrNull { it.isFile && it.name.endsWith(".exe", true) && !it.name.startsWith("java", true) }?.absolutePath
+    }
 
-    val supported: Boolean get() = System.getProperty("os.name").orEmpty().startsWith("Windows") && launcher != null
+    val supported: Boolean get() = windows && launcher != null
 
+    /** The command Windows runs at sign-in. */
+    private val command get() = "\"$launcher\" --minimized"
+
+    /** On, and pointing at this installation (an entry left by an older install elsewhere counts as off). */
     fun isEnabled(): Boolean = supported && runCatching {
-        val p = ProcessBuilder("reg", "query", KEY, "/v", NAME).redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
-        p.waitFor() == 0 && out.contains(NAME)
+        com.sun.jna.platform.win32.Advapi32Util.registryValueExists(HKCU, KEY, NAME) &&
+            com.sun.jna.platform.win32.Advapi32Util.registryGetStringValue(HKCU, KEY, NAME) == command
     }.getOrDefault(false)
 
-    /** True if the change was made. */
+    /** True if the change was made. Only this user's Run key is touched; no administrator rights needed. */
     fun setEnabled(on: Boolean): Boolean {
         if (!supported) return false
-        val cmd = if (on) listOf("reg", "add", KEY, "/v", NAME, "/t", "REG_SZ", "/d", "\"$launcher\" --minimized", "/f")
-        else listOf("reg", "delete", KEY, "/v", NAME, "/f")
-        return runCatching { ProcessBuilder(cmd).redirectErrorStream(true).start().apply { inputStream.readAllBytes() }.waitFor() == 0 }.getOrDefault(false)
+        return runCatching {
+            if (on) {
+                com.sun.jna.platform.win32.Advapi32Util.registrySetStringValue(HKCU, KEY, NAME, command)
+            } else if (com.sun.jna.platform.win32.Advapi32Util.registryValueExists(HKCU, KEY, NAME)) {
+                com.sun.jna.platform.win32.Advapi32Util.registryDeleteValue(HKCU, KEY, NAME)
+            }
+        }.isSuccess
     }
 }

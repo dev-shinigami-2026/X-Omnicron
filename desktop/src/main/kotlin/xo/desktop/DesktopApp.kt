@@ -157,7 +157,7 @@ fun DesktopApp(
                 is MessageEvent.Received -> {
                     val m = e.message
                     if (!windowActive()) popup("Message from ${m.peerName}", m.text.take(200))
-                    if (page != Page.MESSAGES || !windowActive()) unread++
+                    if (page != Page.MESSAGES) unread++
                     if (page != Page.MESSAGES) scope.launch {
                         val r = snackbar.showSnackbar("${m.peerName}: ${m.text.take(80)}", actionLabel = "View", duration = androidx.compose.material3.SnackbarDuration.Long)
                         if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) { messagesPeer = m.peerId; page = Page.MESSAGES }

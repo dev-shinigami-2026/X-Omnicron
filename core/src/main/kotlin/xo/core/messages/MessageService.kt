@@ -29,7 +29,8 @@ data class TextMessage(
     val incoming: Boolean,
     val state: State,
 ) {
-    enum class State { SENDING, DELIVERED, REFUSED, FAILED, RECEIVED }
+    /** WAITING: the other device asks its user first. NO_REPLY: connected, but no answer in time (an older X Omnicron there ignores messages). */
+    enum class State { SENDING, WAITING, DELIVERED, REFUSED, FAILED, NO_REPLY, RECEIVED }
 
     /** The first web link in the text, if any: the UI offers to open it. */
     val link: String? get() = LINK.find(text)?.value?.trimEnd('.', ',', ')', ']', '!', '?', ';', ':')
@@ -52,14 +53,18 @@ sealed class MessageEvent {
  * Messages: msg_text {id, text, at}, answered with msg_ok {id} or msg_no {id} (not allowed).
  * The conversation is kept in memory only (the last [KEEP] messages), never written to disk.
  */
-class MessageService(private val logger: (String) -> Unit = {}) : PeerService {
+class MessageService(
+    private val logger: (String) -> Unit = {},
+    /** How long a sent message may wait for "delivered" before it shows as unanswered. */
+    private val replyTimeoutMs: Long = 15_000,
+) : PeerService {
     override val channel = 5
     override val controlPrefix = "msg_"
 
     private val links = ConcurrentHashMap<String, PeerLink>()
     /** Messages waiting for the user's answer ("ask every time"), per device. */
     private val pending = ConcurrentHashMap<String, List<Pair<String, String>>>()
-    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "xo-messages").apply { isDaemon = true } }
+    private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "xo-messages").apply { isDaemon = true } }
 
     private val _messages = MutableStateFlow<List<TextMessage>>(emptyList())
     /** Oldest first. */
@@ -81,6 +86,11 @@ class MessageService(private val logger: (String) -> Unit = {}) : PeerService {
             val ok = link.sendControl("msg_text") { put("id", m.id); put("text", m.text); put("at", m.at) }
             if (!ok) setState(m.id, TextMessage.State.FAILED)
         }
+        // A device on the "ask" setting answers once its user decides, which can take longer: only
+        // a message still waiting with no answer at all is marked. A late answer still updates it.
+        worker.schedule({
+            _messages.update { list -> list.map { if (it.id == m.id && it.state == TextMessage.State.SENDING) it.copy(state = TextMessage.State.NO_REPLY) else it } }
+        }, replyTimeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         return true
     }
 
@@ -105,11 +115,15 @@ class MessageService(private val logger: (String) -> Unit = {}) : PeerService {
                     link.request(Feature.MESSAGES) -> deliver(link, id, text)
                     // "Ask every time": the user here is being asked; hold the message for the answer.
                     link.access(Feature.MESSAGES) == Access.ASK && !link.isAllowed(Feature.MESSAGES) && pending[link.peerId].orEmpty().size < MAX_PENDING ->
+                    {
                         pending.compute(link.peerId) { _, l -> l.orEmpty() + (id to text) }
+                        holding(link, id)
+                    }
                     else -> refuse(link, id)
                 }
             }
             "msg_ok" -> setState(id, TextMessage.State.DELIVERED)
+            "msg_wait" -> setState(id, TextMessage.State.WAITING)
             "msg_no" -> {
                 setState(id, TextMessage.State.REFUSED)
                 _events.tryEmit(MessageEvent.Refused(link.peerName))
@@ -140,6 +154,9 @@ class MessageService(private val logger: (String) -> Unit = {}) : PeerService {
 
     private fun setState(id: String, s: TextMessage.State) =
         _messages.update { list -> list.map { if (it.id == id && !it.incoming) it.copy(state = s) else it } }
+
+    /** Tells the sender its message is waiting for this user's answer, so it isn't marked unanswered. */
+    private fun holding(link: PeerLink, id: String) = worker.execute { link.sendControl("msg_wait") { put("id", id) } }
 
     companion object {
         const val MAX_CHARS = 20_000

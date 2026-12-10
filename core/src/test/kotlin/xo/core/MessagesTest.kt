@@ -80,9 +80,39 @@ class MessagesTest {
         assertTrue(phoneMsg.send(pc.id, "third"))
         Thread.sleep(400)
         assertEquals(1, pcMsg.messages.value.size, "Not shown before the user answers")
-        assertEquals(TextMessage.State.SENDING, phoneMsg.messages.value.last().state)
+        assertEquals(TextMessage.State.WAITING, phoneMsg.messages.value.last().state, "The sender knows it waits for an answer")
         pc.answerAccess(phone.id, Feature.MESSAGES, allow = true)
         waitFor("delivered after allowing") { pcMsg.messages.value.lastOrNull()?.text == "third" && phoneMsg.messages.value.last().state == TextMessage.State.DELIVERED }
+    }
+
+    @Test
+    fun aDeviceWithoutMessagesIsShownAsNotAnswering() {
+        // The PC runs a version without messages: it ignores msg_text.
+        val phone = node("Phone"); val pc = node("PC")
+        val phoneMsg = MessageService(replyTimeoutMs = 600)
+        phone.register(phoneMsg)
+        phone.start(); pc.start()
+        pair(phone, pc)
+        waitFor("can send") { phoneMsg.canSend(pc.id) }
+        assertTrue(phoneMsg.send(pc.id, "hello?"))
+        waitFor("no reply") { phoneMsg.messages.value.single().state == TextMessage.State.NO_REPLY }
+    }
+
+    @Test
+    fun askingTheUserIsNotMistakenForNoReply() {
+        val phone = node("Phone"); val pc = node("PC")
+        val phoneMsg = MessageService(replyTimeoutMs = 600); val pcMsg = MessageService()
+        phone.register(phoneMsg); pc.register(pcMsg)
+        phone.start(); pc.start()
+        pair(phone, pc)
+        pc.setAccess(phone.id, Feature.MESSAGES, Access.ASK)
+        waitFor("can send") { phoneMsg.canSend(pc.id) }
+        assertTrue(phoneMsg.send(pc.id, "may I?"))
+        waitFor("waiting") { phoneMsg.messages.value.single().state == TextMessage.State.WAITING }
+        Thread.sleep(900)
+        assertEquals(TextMessage.State.WAITING, phoneMsg.messages.value.single().state)
+        pc.answerAccess(phone.id, Feature.MESSAGES, allow = false)
+        waitFor("refused") { phoneMsg.messages.value.single().state == TextMessage.State.REFUSED }
     }
 
     @Test

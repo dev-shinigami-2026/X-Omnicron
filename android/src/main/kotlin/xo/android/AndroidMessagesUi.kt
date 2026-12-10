@@ -72,12 +72,8 @@ internal fun MessagesScreen(service: MessageService, devices: List<DeviceView>, 
         }
         Text("Messages", style = Xo.Display)
         if (connected.size > 1) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                connected.forEach { d ->
-                    if (d.id == peer?.id) Button(onClick = {}, icon = phoneDeviceIcon(d)) { Text(d.name) }
-                    else OutlinedButton(onClick = { peerId = d.id }, icon = phoneDeviceIcon(d)) { Text(d.name) }
-                }
-            }
+            // Which conversation: one tab per connected device.
+            PillTabs(connected.map { it.name }, connected.indexOf(peer).coerceAtLeast(0), { peerId = connected[it].id }, icons = connected.map(::phoneDeviceIcon))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -125,12 +121,14 @@ private fun Bubble(m: TextMessage, onCopy: () -> Unit, onOpen: (String) -> Unit)
                 DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(m.at)) + " · " + when (m.state) {
                     TextMessage.State.RECEIVED -> "from ${m.peerName}"
                     TextMessage.State.SENDING -> "sending…"
+                    TextMessage.State.WAITING -> "waiting: ${m.peerName} asks its user first"
+                    TextMessage.State.NO_REPLY -> "no answer: ${m.peerName} may need a newer X Omnicron"
                     TextMessage.State.DELIVERED -> "delivered"
                     TextMessage.State.REFUSED -> "not allowed on ${m.peerName}"
                     TextMessage.State.FAILED -> "not sent: disconnected"
                 },
                 style = Xo.Small,
-                color = when (m.state) { TextMessage.State.REFUSED, TextMessage.State.FAILED -> Bad; else -> Muted },
+                color = when (m.state) { TextMessage.State.REFUSED, TextMessage.State.FAILED, TextMessage.State.NO_REPLY -> Bad; else -> Muted },
             )
             if (m.incoming) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

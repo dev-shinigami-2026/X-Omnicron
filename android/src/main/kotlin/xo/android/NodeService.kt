@@ -103,7 +103,8 @@ class NodeService : Service() {
 
     private fun notifyMessage(m: TextMessage) {
         val open = PendingIntent.getActivity(
-            this, 3, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_MESSAGES, m.peerId),
+            this, 3, Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_MESSAGES, m.peerId)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val b = NotificationCompat.Builder(this, MESSAGE_CHANNEL_ID)

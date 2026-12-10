@@ -3,3 +3,5 @@
 *.icns binary
 *.ico binary
 *.png binary
+gradlew text eol=lf
+*.bat text eol=crlf
