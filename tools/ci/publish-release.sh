@@ -1,30 +1,35 @@
 #!/usr/bin/env bash
-# Puts the packages in ./artifacts on the repository's Releases page as the pre-release v$VERSION.
-#   publish-release.sh prepare [--without-macos]
-#       collect the packages into ./release, check their sizes, scan them for malware with ClamAV
-#       (the build stops if anything is found) and write CHECKSUMS.txt
-#   publish-release.sh create   first publish of this commit (replaces an earlier test build of the
-#                               same version; a full release is never touched)
-#   publish-release.sh update   add the macOS packages, which finish later, to this commit's release
+# Publishes the packages in ./artifacts on the Releases page as release $TAG (X Omnicron $VERSION).
+#   publish-release.sh prepare   collect this run's packages into ./release (and ./fresh, the ones
+#                                to attest), add those already on the release (one from this run
+#                                replaces one of the same name), check sizes, scan everything for
+#                                malware with ClamAV (stops if anything is found), write CHECKSUMS.txt
+#   publish-release.sh publish   create the release as a pre-release, or update the pre-release.
+#                                A full release is never changed. Tags are never moved.
 # Needs: VERSION, TAG, GH_TOKEN, GH_REPO, GITHUB_SHA, GITHUB_REPOSITORY (set by the workflow).
-# SOURCE_SHA: the commit the packages were built from, when that isn't GITHUB_SHA (a workflow
-# started by another workflow's run).
+# MACOS_TESTS: result of the macOS tests; macOS packages are left out unless it is "success".
 set -euo pipefail
-SHA="${SOURCE_SHA:-$GITHUB_SHA}"
 mode="$1"
 shopt -s nullglob
 
 if [ "$mode" = prepare ]; then
-  rm -rf release; mkdir -p release
+  rm -rf release fresh existing; mkdir -p release fresh
   for f in artifacts/*; do
     case "$f" in
       *UNSIGNED*) echo "Skipping $f: not signed." ;;
-      *macOS*) [ "${2:-}" = --without-macos ] && echo "Skipping $f: macOS is added in its own step." || cp "$f" release/ ;;
+      *macOS*) if [ "${MACOS_TESTS:-success}" = success ]; then cp "$f" release/; else echo "Skipping $f: the macOS tests did not pass."; fi ;;
       *) cp "$f" release/ ;;
     esac
   done
+  new=(release/X-Omnicron-*)
+  [ "${#new[@]}" -gt 0 ] || { echo "::error::No package passed its tests"; exit 1; }
+  cp "${new[@]}" fresh/
+  # Packages already on this release (e.g. added by the Apple-silicon workflow) stay on it.
+  if gh release view "$TAG" >/dev/null 2>&1; then
+    gh release download "$TAG" --dir existing --pattern 'X-Omnicron-*'
+    for f in existing/X-Omnicron-*; do [ -e "release/$(basename "$f")" ] || cp "$f" release/; done
+  fi
   files=(release/X-Omnicron-*)
-  [ "${#files[@]}" -gt 0 ] || { echo "::error::No package passed its tests"; exit 1; }
   # Nothing empty or truncated is published.
   for f in "${files[@]}"; do
     size=$(stat -c %s "$f")
@@ -43,8 +48,7 @@ if [ "$mode" = prepare ]; then
   result=${PIPESTATUS[0]}
   set -e
   [ "$result" = 0 ] || { echo "::error::The malware scan did not pass (clamscan exit $result). Nothing is published."; exit 1; }
-  scanned=$(grep -E '^Scanned files' scan.log | head -n1 || true)
-  echo "Scanned with **$engine** (open-source antivirus, current signatures): **no threats found** in ${#files[@]} packages${scanned:+ ($scanned)}." > scan-result.md
+  echo "scanned with $engine (open-source antivirus, current signatures): no threats found in ${#files[@]} packages." > scan-result.md
   cat scan-result.md
 
   (cd release && sha256sum X-Omnicron-* > CHECKSUMS.txt)
@@ -52,94 +56,83 @@ if [ "$mode" = prepare ]; then
   exit 0
 fi
 
-files=(release/X-Omnicron-*)
+[ "$mode" = publish ] || { echo "unknown mode $mode"; exit 2; }
+repo="https://github.com/${GITHUB_REPOSITORY}"
+# Only this commit's release: the tag is never moved to another commit.
+tagged=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha 2>/dev/null || echo "")
+if [ "$tagged" != "$GITHUB_SHA" ]; then
+  echo "::error::Tag $TAG is on commit ${tagged:0:7}, not on ${GITHUB_SHA:0:7} that was built. Nothing is published."
+  exit 1
+fi
 
 # ---- Release text
+row() { # pattern, description
+  local f; f=$(compgen -G "release/X-Omnicron-*$1" | head -n1 || true)
+  [ -n "$f" ] || return 0
+  local n size; n=$(basename "$f"); size=$(numfmt --to=iec-i --suffix=B "$(stat -c %s "$f")")
+  echo "| $2 | [\`$n\`]($repo/releases/download/$TAG/$n) | $size |"
+}
 {
-  echo "**X Omnicron v$VERSION** · test build of commit ${SHA::7} · $(date -u +%Y-%m-%d)"
+  echo "**X Omnicron $VERSION** connects your computers and phones directly: over Wi-Fi, a hotspot or a USB cable. No cloud, no account, no internet needed."
   echo
-  echo "One Ecosystem. All Your Devices. Zero Internet Dependency. Everything runs between your own devices over Wi-Fi, a hotspot or a USB cable; no account, no cloud."
-  echo
-  echo "> **Pre-release.** Each desktop package below was installed and started automatically on a clean machine of that system, where it ran and accepted connections; packages that failed this are left out. They have not all been tried by a person yet. The Android app was built but not started on a phone by the build."
-  echo
-  echo "### Downloads"
+  echo "## Downloads"
   echo
   echo "| Your system | File | Size |"
   echo "| --- | --- | --- |"
-  for f in "${files[@]}"; do
-    n=$(basename "$f")
-    case "$n" in
-      *Windows-x64.exe) os="**Windows 10/11** (most PCs): start here" ;;
-      *Windows-x64.msi) os="Windows 10/11, MSI for IT deployment" ;;
-      *Windows-arm64.exe) os="Windows 11 on ARM (Snapdragon PCs)" ;;
-      *Windows-arm64.msi) os="Windows 11 on ARM, MSI" ;;
-      *Android.apk) os="**Android** 8.0 and newer" ;;
-      *Android-test.apk) os="**Android** 8.0 and newer (test key: uninstall an older test build first)" ;;
-      *Ubuntu-Debian-x64.deb) os="**Ubuntu / Debian / Mint** (Intel/AMD)" ;;
-      *Ubuntu-Debian-arm64.deb) os="Ubuntu / Debian (ARM64, e.g. Raspberry Pi 4/5)" ;;
-      *Fedora-x64.rpm) os="**Fedora / RHEL / openSUSE** (Intel/AMD)" ;;
-      *Fedora-arm64.rpm) os="Fedora / RHEL (ARM64)" ;;
-      *Linux-x64.AppImage) os="Any Linux (Intel/AMD), no install needed" ;;
-      *Linux-arm64.AppImage) os="Any Linux (ARM64), no install needed" ;;
-      *macOS-arm64.dmg) os="**Mac** with Apple silicon (M1 and later)" ;;
-      *macOS-x64.dmg) os="**Mac** with Intel processor" ;;
-      *) os="" ;;
-    esac
-    size=$(numfmt --to=iec-i --suffix=B "$(stat -c %s "$f")")
-    echo "| $os | [\`$n\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$n) | $size |"
-  done
+  row "Windows-x64.exe"          "**Windows 10/11** (most PCs): start here"
+  row "Windows-x64.msi"          "Windows 10/11, MSI for IT deployment"
+  row "Windows-arm64.exe"        "Windows 11 on ARM (Snapdragon PCs)"
+  row "Windows-arm64.msi"        "Windows 11 on ARM, MSI"
+  row "macOS-arm64.dmg"          "**Mac** with Apple silicon (M1 and later)"
+  row "macOS-x64.dmg"            "**Mac** with Intel processor"
+  row "Ubuntu-Debian-x64.deb"    "**Ubuntu / Debian / Mint** (Intel/AMD)"
+  row "Fedora-x64.rpm"           "**Fedora / RHEL / openSUSE** (Intel/AMD)"
+  row "Linux-x64.AppImage"       "Any Linux (Intel/AMD), no install needed"
+  row "Ubuntu-Debian-arm64.deb"  "Ubuntu / Debian (ARM64, e.g. Raspberry Pi 4/5)"
+  row "Fedora-arm64.rpm"         "Fedora / RHEL (ARM64)"
+  row "Linux-arm64.AppImage"     "Any Linux (ARM64), no install needed"
+  row "Android.apk"              "**Android** 8.0 and newer"
+  row "Android-test.apk"         "**Android** 8.0 and newer (test key: uninstall an older test build first)"
   echo
-  echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md)."
-  echo
-  echo "iOS and iPadOS: not available (there is no iOS app yet)."
-  wanted="Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage"
+  echo "How to install each one: [INSTALLATION.md]($repo/blob/$TAG/X-Omnicron-Distribution/Documentation/INSTALLATION.md). iPhone and iPad: there is no iOS app; an iPad can use the computer app's web viewer (preview)."
   missing=""
-  for want in $wanted; do
+  for want in Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi macOS-x64.dmg \
+              Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb \
+              Fedora-arm64.rpm Linux-arm64.AppImage Android; do
     compgen -G "release/*$want*" >/dev/null || missing="$missing $want"
   done
-  [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass; see the Actions run):$missing"; }
-  for mac in arm64 x64; do
-    if ! compgen -G "release/*macOS-$mac*" >/dev/null; then
-      [ "$mac" = arm64 ] && what="Apple silicon" || what="Intel"
-      echo; echo "macOS ($what): added to this page when its build finishes. GitHub's Mac machines can take a while to become free; if none is free, it comes with the next build."
-    fi
-  done
+  [ -z "$missing" ] || { echo; echo "Not in this release (its build or install test did not pass; see the Actions run):$missing"; }
+  compgen -G "release/*macOS-arm64*" >/dev/null \
+    || { echo; echo "Mac with Apple silicon: built on its own and added to this page when it's ready."; }
   echo
-  echo "### Is it safe? How to check your download"
+  echo "## How these packages were checked"
   echo
+  echo "- **Install test:** each desktop package was installed and started by GitHub Actions on a clean machine of its system, where it ran and accepted connections; packages that failed are left out. The Android app was built and its signature verified, but not started on a phone by the build."
   echo "- **Virus scan:** $(cat scan-result.md)"
-  echo "- **Proof of origin:** every file carries a signed GitHub *build provenance attestation*: proof that it was built by this repository's public build from commit \`${SHA::7}\`, not changed afterwards. Check it with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`, or see the [attestations page](https://github.com/${GITHUB_REPOSITORY}/attestations)."
+  echo "- **Proof of origin:** every file has a signed [build provenance attestation]($repo/attestations): it was built by this repository's public workflow from commit \`${GITHUB_SHA::7}\` and not changed afterwards. Check with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`."
   echo "- **Checksums:** compare a file's SHA-256 with \`CHECKSUMS.txt\` (Windows: \`Get-FileHash FILE\`; macOS/Linux: \`shasum -a 256 FILE\`)."
-  echo "- **Why Windows or macOS may still warn:** the installers are not yet signed with a paid publisher certificate, so Windows SmartScreen says *\"Windows protected your PC\"* (choose **More info → Run anyway**) and macOS says it can't check the developer (right-click the app → **Open**). That warning is about the missing publisher signature, not about anything found in the file. No software can promise to be completely secure; the release notes list the known limits."
-  echo "- **Code signing policy:** who builds, reviews and approves signed releases, and what the app sends over the network: [Code signing policy](https://github.com/${GITHUB_REPOSITORY}#code-signing-policy)."
+  echo "- **Why Windows or macOS may still warn:** the installers are not yet signed with a paid publisher certificate, so Windows SmartScreen says *\"Windows protected your PC\"* (choose **More info → Run anyway**) and macOS says it can't check the developer (right-click the app → **Open**). That is about the missing publisher signature, not about anything found in the file. No software can promise to be completely secure; the known limits are listed below."
+  echo "- **Code signing policy:** [who builds and approves releases, and what the app sends over the network]($repo#code-signing-policy)."
   echo
-  cat X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
+  # The release notes, without their own title.
+  sed '1{/^# /d}' X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
+  echo
+  echo "---"
+  echo "All changes: [CHANGELOG.md]($repo/blob/$TAG/CHANGELOG.md)"
 } > release-body.md
 cat release-body.md >> "$GITHUB_STEP_SUMMARY"
 
 # ---- Publish
-state=$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if (.isPrerelease or .isDraft) then "test" else "final" end' 2>/dev/null || echo none)
-if [ "$state" = final ]; then
-  echo "::warning::$TAG is already a full release and is left as it is. Raise APP_VERSION in core/src/main/kotlin/xo/core/Model.kt to publish new downloads."
-  exit 0
-fi
-
-if [ "$mode" = create ]; then
-  # Replace the previous test build of this version, tag included, so it points at this commit.
-  if [ "$state" = test ]; then gh release delete "$TAG" --cleanup-tag --yes; fi
-  gh release create "$TAG" release/* --target "$SHA" --prerelease \
-    --title "X Omnicron v$VERSION (test build)" --notes-file release-body.md
-else
-  [ "$state" = test ] || { echo "::warning::No test release $TAG to add the macOS packages to."; exit 0; }
-  # Only this commit's release: a newer upload may already have replaced it.
-  tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || echo "")
-  if [ "$tagged" != "$SHA" ]; then
-    echo "::notice::$TAG now belongs to a newer commit; these macOS packages are not added to it."
-    exit 0
-  fi
-  mac=(release/*macOS*)
-  [ "${#mac[@]}" -gt 0 ] || { echo "::warning::No macOS package passed; nothing to add."; exit 0; }
-  gh release upload "$TAG" "${mac[@]}" release/CHECKSUMS.txt --clobber
-  gh release edit "$TAG" --notes-file release-body.md
-fi
-echo "Published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+state=$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if (.isPrerelease or .isDraft) then "pre" else "full" end' 2>/dev/null || echo none)
+case "$state" in
+  full)
+    echo "::notice::$TAG is a full release and is left as it is. Raise APP_VERSION and tag a new version to publish new packages."
+    exit 0 ;;
+  none)
+    gh release create "$TAG" release/* --verify-tag --prerelease \
+      --title "X Omnicron $VERSION" --notes-file release-body.md ;;
+  pre)
+    gh release upload "$TAG" release/* --clobber
+    gh release edit "$TAG" --title "X Omnicron $VERSION" --notes-file release-body.md ;;
+esac
+echo "Published: $repo/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"

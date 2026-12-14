@@ -2,15 +2,12 @@
 # machine of that platform, and keeps only the packages that passed. Each platform is its own job,
 # so one failing never hides the others' results.
 #
-# On every push to the main branch, once the tests pass, the packages that passed are published
-# on the repository's Releases page as a pre-release named after APP_VERSION (Model.kt), e.g.
-# v0.2.0. A later push with the same version replaces that pre-release. If you turn a release into
-# a full release on GitHub, it is never touched again: raise APP_VERSION for the next one.
-# Nothing has to be set up on GitHub for this.
-#
-# macOS for Apple silicon is built and added by macos-arm.yml after this workflow succeeds.
-#
-# Optional secrets (a step is skipped, and the package marked unsigned, when they are missing):
+# Pushes to main and pull requests only build and test. Releases come from version tags: pushing
+# the tag v<APP_VERSION> (Model.kt), e.g. v0.2.0, runs the same build and publishes the packages
+# that passed on the Releases page as a pre-release. Once they've been tried on real devices,
+# promote it to a full release on GitHub; a full release is never changed by a build. See
+# RELEASING.md. macOS for Apple silicon is built and added to the release by macos-arm.yml.
+## Optional secrets (a step is skipped, and the package marked unsigned, when they are missing):
 #   Android:  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   Windows:  WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD
 #   macOS:    MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, MACOS_SIGNING_IDENTITY,
@@ -20,7 +17,8 @@ name: Build
 on:
   push:
     branches: [main, master]
-    # A change to documentation alone doesn't rebuild and re-publish everything.
+    tags: ['v*']
+    # A change to documentation alone doesn't rebuild everything (tags are always built).
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
   workflow_dispatch:
@@ -40,8 +38,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - id: v
-        run: echo "version=$(grep -oP 'APP_VERSION = "\K[^"]+' core/src/main/kotlin/xo/core/Model.kt)" >> "$GITHUB_OUTPUT"
-
+        run: |
+          v=$(grep -oP 'APP_VERSION = "\K[^"]+' core/src/main/kotlin/xo/core/Model.kt)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          # A release tag must name the version the packages are built as.
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match APP_VERSION $v in core/src/main/kotlin/xo/core/Model.kt. Tag the commit v$v, or change APP_VERSION first."
+            exit 1
+          fi
   tests:
     name: Tests (${{ matrix.os }})
     strategy:
@@ -186,8 +190,7 @@ jobs:
         if: always()
         with: { name: 'logs-linux-${{ matrix.arch }}', path: logs/, if-no-files-found: ignore }
 
-  # Two separate jobs, not a matrix, so the Intel package doesn't wait for a free Apple-silicon
-  # Mac (GitHub's are often busy). Each is added to the release on its own when it's ready.
+  # The Apple-silicon package is built by macos-arm.yml: GitHub's Apple-silicon Macs are often busy.
   macos-intel:
     name: macOS x64
     needs: version
@@ -305,15 +308,15 @@ jobs:
           fi
 
   publish:
-    name: Publish downloads
-    # Doesn't wait for macOS: the "Add macOS" jobs below add those when they're ready.
-    needs: [version, tests, windows, linux, android]
-    # Only from the main branch, and only when the tests passed. Packages from platforms that
-    # passed are published even if another platform failed; the text lists what's missing.
+    name: Publish release
+    # Waits for every platform and publishes the packages that passed; the text lists what's missing.
+    needs: [version, tests, tests-macos, windows, linux, macos-intel, android]
+    # Only for a version tag, and only when the tests passed.
     if: >-
-      always() && github.event_name != 'pull_request'
-      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && needs.tests.result == 'success' && needs.version.outputs.version != ''
+      always() && github.ref_type == 'tag' && needs.version.result == 'success'
+      && needs.tests.result == 'success'
+    # One change to a release at a time (macos-arm.yml adds to the same release).
+    concurrency: { group: 'release-${{ github.ref_name }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the release
@@ -321,56 +324,27 @@ jobs:
       attestations: write   # store it with the repository
     env:
       VERSION: ${{ needs.version.outputs.version }}
-      TAG: v${{ needs.version.outputs.version }}
+      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # The macOS package is published only if the tests also passed on macOS.
+      MACOS_TESTS: ${{ needs.tests-macos.result }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
-        with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
-      - name: Collect, scan for malware, checksum
-        run: bash tools/ci/publish-release.sh prepare --without-macos
-      - name: Sign the build provenance
-        uses: actions/attest-build-provenance@v3
-        with: { subject-path: 'release/X-Omnicron-*' }
-      - name: Publish on the Releases page
-        run: bash tools/ci/publish-release.sh create
-
-  publish-macos-intel:
-    name: Add macOS (Intel)
-    needs: [version, tests-macos, macos-intel, publish]
-    if: >-
-      always() && needs.publish.result == 'success' && needs.tests-macos.result == 'success'
-      && needs.macos-intel.result == 'success'
-    # One release update at a time.
-    concurrency: { group: 'release-update-${{ github.run_id }}', cancel-in-progress: false }
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      id-token: write
-      attestations: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      TAG: v${{ needs.version.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/checkout@v5
-      # Everything that passed in this run, so the page and CHECKSUMS.txt list all of it.
       - uses: actions/download-artifact@v7
         with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
       - name: Collect, scan for malware, checksum
         run: bash tools/ci/publish-release.sh prepare
       - name: Sign the build provenance
         uses: actions/attest-build-provenance@v3
-        with: { subject-path: 'release/*macOS*' }
-      - name: Add to the release
-        run: bash tools/ci/publish-release.sh update
+        with: { subject-path: 'fresh/X-Omnicron-*' }
+      - name: Publish on the Releases page
+        run: bash tools/ci/publish-release.sh publish
 
   summary:
     name: Summary
     if: always()
-    needs: [tests, tests-macos, windows, linux, macos-intel, android, apple-mobile, publish, publish-macos-intel]
+    needs: [tests, tests-macos, windows, linux, macos-intel, android, apple-mobile, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Results by platform
@@ -386,5 +360,5 @@ jobs:
             echo
             echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed, started and passed the malware scan are published."
             echo
-            echo "macOS for Apple silicon is built by its own workflow, **macOS (Apple silicon)**, which starts after this one succeeds: GitHub often has no Apple-silicon Mac free, and that must not mark this build as failed."
+            echo "Packages are published only for version tags (see RELEASING.md). macOS for Apple silicon is built by its own workflow, **macOS (Apple silicon)**, for version tags."
           } >> "$GITHUB_STEP_SUMMARY"

@@ -32,6 +32,10 @@ done
 sleep 10
 kill -0 "$pid" 2>/dev/null || { echo "The app exited shortly after starting:"; cat "$data.log"; exit 1; }
 [ -n "$(ls -A "$data")" ] || { echo "No device identity created"; exit 1; }
+# The network part keeps running even if the window fails to start, so check for that too.
+if grep -qE 'Exception in thread "main"|UnsatisfiedLinkError|LibraryLoadException' "$data.log"; then
+  echo "The app is listening, but its window failed to start:"; cat "$data.log"; exit 1
+fi
 head -n 20 "$data.log"
 kill "$pid"; sleep 2
 rm -rf "$app"

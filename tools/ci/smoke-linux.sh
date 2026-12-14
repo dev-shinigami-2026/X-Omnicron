@@ -19,7 +19,9 @@ case "$kind" in
   deb)
     sudo_ apt-get install -y "$file" xvfb xauth iproute2 > "$install_log" 2>&1 || show_install_log ;;
   rpm)
-    dnf install -y "$file" xorg-x11-server-Xvfb xorg-x11-xauth iproute which procps-ng xdg-utils > "$install_log" 2>&1 || show_install_log ;;
+    # A bare container has no fonts at all; every Fedora desktop has some.
+    dnf install -y "$file" xorg-x11-server-Xvfb xorg-x11-xauth iproute which procps-ng xdg-utils dejavu-sans-fonts > "$install_log" 2>&1 || show_install_log
+    rpm -q --requires xomnicron | grep -q fontconfig || { echo "The RPM doesn't require fontconfig"; exit 1; } ;;
   appimage)
     chmod +x "$file"
     # CI machines have no FUSE: run the AppImage's contents directly (users just double-click it).
@@ -50,6 +52,10 @@ done
 sleep 10
 kill -0 "$pid" 2>/dev/null || { echo "The app exited shortly after starting:"; cat "$data.log"; exit 1; }
 [ -n "$(ls -A "$data")" ] || { echo "No device identity created"; exit 1; }
+# The network part keeps running even if the window fails to start, so check for that too.
+if grep -qE 'Exception in thread "main"|UnsatisfiedLinkError|LibraryLoadException' "$data.log"; then
+  echo "The app is listening, but its window failed to start:"; cat "$data.log"; exit 1
+fi
 echo "Running and listening on 47821."
 head -n 20 "$data.log"
 pkill -f "data-dir=$data" || true

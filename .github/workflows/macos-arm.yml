@@ -1,45 +1,50 @@
 # macOS for Apple silicon, in its own workflow.
 #
-# GitHub often has no Apple-silicon Mac free: the job then waits and is cancelled ("not acquired
-# by Runner ... due to capacity constraints") without running anything. Inside the Build workflow
-# that marked every build as failed although nothing was wrong with the code, so it runs here:
-# after a successful Build of the main branch, from the same commit, and it adds the .dmg to that
-# build's release (malware scan, checksums and provenance as for every other package).
+# GitHub's Apple-silicon Macs can all be busy: a job then waits and is cancelled ("not acquired by
+# Runner ... due to capacity constraints") without running anything. Inside the Build workflow that
+# would mark the whole build as failed, so this package is built here: for each version tag, and
+# added to that release once the Build workflow has published it (same malware scan, checksums and
+# provenance as every other package). "Run workflow" builds and tests it on any branch without
+# publishing.
 #
-# If it was cancelled for lack of a Mac: Actions -> "macOS (Apple silicon)" -> the run ->
-# "Re-run all jobs". A newer Build replaces a run that is still waiting.
+# If a release run was cancelled for lack of a Mac: Actions -> "macOS (Apple silicon)" -> the run ->
+# "Re-run all jobs".
 name: macOS (Apple silicon)
 
 on:
-  workflow_run:
-    workflows: [Build]
-    types: [completed]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: macos-arm-${{ github.event.workflow_run.head_branch }}
+  group: macos-arm-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   macos-arm:
     name: macOS arm64
-    # Only after a successful Build of a push to the default branch (which also ran the macOS tests).
-    if: >-
-      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
-      && github.event.workflow_run.head_branch == github.event.repository.default_branch
-    runs-on: macos-15
+    runs-on: macos-26
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '${{ github.event.workflow_run.head_sha }}' }
       - id: v
-        run: echo "version=$(sed -nE 's/.*APP_VERSION = "([^"]+)".*/\1/p' core/src/main/kotlin/xo/core/Model.kt)" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(sed -nE 's/.*APP_VERSION = "([^"]+)".*/\1/p' core/src/main/kotlin/xo/core/Model.kt)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$v" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match APP_VERSION $v in core/src/main/kotlin/xo/core/Model.kt."
+            exit 1
+          fi
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v5
+      # The same tests as on the other systems, here on Apple silicon.
+      - name: Tests
+        run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
       - name: Signing certificate (when provided)
         env:
           P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
@@ -80,38 +85,47 @@ jobs:
         if: always()
         with: { name: 'logs-macos-arm64', path: logs/, if-no-files-found: ignore }
 
-  publish:
-    name: Add macOS (Apple silicon)
+  # Waits outside the release lock below, so the Build workflow can publish meanwhile.
+  release-ready:
+    name: Wait for the release
     needs: macos-arm
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          for i in $(seq 1 140); do
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then echo "Release $GITHUB_REF_NAME is published."; exit 0; fi
+            sleep 60
+          done
+          echo "::error::The Build workflow hasn't published $GITHUB_REF_NAME (see its run). Re-run this workflow once it has."
+          exit 1
+
+  publish:
+    name: Add to the release
+    needs: [macos-arm, release-ready]
+    concurrency: { group: 'release-${{ github.ref_name }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     permissions:
-      contents: write       # add to the release
-      actions: read         # read the Build run's packages
-      id-token: write       # sign the provenance attestation (Sigstore)
-      attestations: write   # store it with the repository
+      contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.macos-arm.outputs.version }}
-      TAG: v${{ needs.macos-arm.outputs.version }}
-      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
-        with: { ref: '${{ github.event.workflow_run.head_sha }}' }
-      # Everything that passed in the Build run, so the page and CHECKSUMS.txt list all of it.
-      - uses: actions/download-artifact@v7
-        with:
-          pattern: 'installer-*'
-          path: artifacts
-          merge-multiple: true
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v7
         with: { name: 'installer-macos-arm64', path: artifacts }
       - name: Collect, scan for malware, checksum
         run: bash tools/ci/publish-release.sh prepare
       - name: Sign the build provenance
         uses: actions/attest-build-provenance@v3
-        with: { subject-path: 'release/*macOS-arm64*' }
+        with: { subject-path: 'fresh/X-Omnicron-*' }
       - name: Add to the release
-        run: bash tools/ci/publish-release.sh update
+        run: bash tools/ci/publish-release.sh publish
