@@ -108,6 +108,7 @@ files=(release/X-Omnicron-*)
   echo "- **Proof of origin:** every file carries a signed GitHub *build provenance attestation*: proof that it was built by this repository's public build from commit \`${GITHUB_SHA::7}\`, not changed afterwards. Check it with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`, or see the [attestations page](https://github.com/${GITHUB_REPOSITORY}/attestations)."
   echo "- **Checksums:** compare a file's SHA-256 with \`CHECKSUMS.txt\` (Windows: \`Get-FileHash FILE\`; macOS/Linux: \`shasum -a 256 FILE\`)."
   echo "- **Why Windows or macOS may still warn:** the installers are not yet signed with a paid publisher certificate, so Windows SmartScreen says *\"Windows protected your PC\"* (choose **More info → Run anyway**) and macOS says it can't check the developer (right-click the app → **Open**). That warning is about the missing publisher signature, not about anything found in the file. No software can promise to be completely secure; the release notes list the known limits."
+  echo "- **Code signing policy:** who builds, reviews and approves signed releases, and what the app sends over the network: [Code signing policy](https://github.com/${GITHUB_REPOSITORY}#code-signing-policy)."
   echo
   cat X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
 } > release-body.md

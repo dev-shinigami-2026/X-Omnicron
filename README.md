@@ -60,6 +60,27 @@ macOS may ask you to right-click → **Open** the first time.
 
 No software can promise to be completely secure; the release notes list the known limits.
 
+## Code signing policy
+
+The project is applying for free code signing provided by SignPath.io, certificate by SignPath
+Foundation. Until the application is accepted and this section says otherwise, the Windows
+installers are **not** signed.
+
+When signing starts, only files built by this repository's GitHub Actions workflow
+(`.github/workflows/build.yml`) from the code in this repository are signed, and every release
+is approved by hand before it is signed.
+
+Team roles:
+
+- Committers and reviewers: [dev-shinigami-2026](https://github.com/dev-shinigami-2026)
+- Approvers: [dev-shinigami-2026](https://github.com/dev-shinigami-2026)
+
+Privacy policy: this program will not transfer any information to other networked systems unless
+specifically requested by the user or the person installing or operating it. In detail: while it
+runs, it announces this device's name on the local network so your other devices can find it.
+Files, messages, the clipboard, the screen and phone notifications go only to devices you have
+paired, and only when you use those features. Nothing is sent to the internet.
+
 ## Connecting a phone and a computer
 
 1. Put both on the same Wi-Fi, or turn on the phone's hotspot and join it from the computer.
@@ -91,3 +112,7 @@ On Linux and macOS use `./gradlew` instead of `.\gradlew.bat`.
 | `android/` | Android app (Jetpack Compose) |
 | `.github/workflows/` | Builds, tests and publishes every package |
 | `X-Omnicron-Distribution/` | Installation guide, release notes, supported platforms |
+
+## License
+
+X Omnicron is open source under the [MIT License](LICENSE).
