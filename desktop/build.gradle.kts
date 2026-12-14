@@ -115,6 +115,6 @@ compose.desktop {
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
     if (targetFormat == TargetFormat.Rpm) {
         // No spaces: Compose hands jpackage its arguments split at spaces.
-        freeArgs.addAll("--linux-package-deps", "fontconfig,libX11,libXext,libXi,libXrender,libXtst")
+        freeArgs.addAll("--linux-package-deps", "fontconfig,libX11,libXext,libXi,libXrender,libXtst,libglvnd-egl")
     }
 }
