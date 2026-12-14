@@ -104,7 +104,7 @@ row() { # pattern, description
   done
   [ -z "$missing" ] || { echo; echo "Not in this release (its build or install test did not pass; see the Actions run):$missing"; }
   compgen -G "release/*macOS-arm64*" >/dev/null \
-    || { echo; ''s ready."; }
+    || { echo; echo "Mac with Apple silicon: not in this release yet (GitHub had no Apple-silicon build machine free)."; }
   echo
   echo "## How these packages were checked"
   echo
