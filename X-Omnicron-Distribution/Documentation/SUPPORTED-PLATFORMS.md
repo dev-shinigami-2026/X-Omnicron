@@ -12,7 +12,7 @@
 | Ubuntu/Debian x64 and ARM64 | `.deb` | GitHub Actions (Ubuntu 24.04) | **Preview.** CI: install, launch on a virtual display, remove. Not tested with other devices. |
 | Fedora/RHEL x64 and ARM64 | `.rpm` | GitHub Actions (built on Ubuntu, tested in a Fedora container) | **Preview.** CI: install, launch on a virtual display, remove. |
 | Linux x64 and ARM64 | `.AppImage` | GitHub Actions | **Preview.** CI: launch on a virtual display. |
-| macOS Apple silicon | `.dmg` (`.app` inside) | GitHub Actions (`macos-15`) | **Preview.** CI: bundle checks (name, icon, architecture, local-network text), launch, remove. Not tested with other devices. Unsigned unless Apple credentials are configured. |
+| macOS Apple silicon | `.dmg` (`.app` inside) | GitHub Actions (`macos-26`) | **Preview.** CI: core tests on Apple silicon, bundle checks (name, icon, architecture, local-network text), launch, remove. Not tested with other devices. Unsigned unless Apple credentials are configured. |
 | macOS Intel | `.dmg` | GitHub Actions (`macos-15-intel`) | **Preview**, as above. |
 | iOS / iPadOS | No app. iPad: **web viewer** in Safari, served by the computer app | — | **Not tested on a real iPad.** There is no iOS app. The web viewer (see below) is covered by automated tests (certificate, HTTPS, WebSocket, pairing, permissions) and its page was tried in a desktop Chromium browser against a test pattern. |
 

@@ -21,7 +21,8 @@ case "$kind" in
   rpm)
     # A bare container has no fonts at all; every Fedora desktop has some.
     dnf install -y "$file" xorg-x11-server-Xvfb xorg-x11-xauth iproute which procps-ng xdg-utils dejavu-sans-fonts > "$install_log" 2>&1 || show_install_log
-    rpm -q --requires xomnicron | grep -q fontconfig || { echo "The RPM doesn't require fontconfig"; exit 1; } ;;
+    echo "The package requires:"; rpm -q --requires xomnicron
+    rpm -q --requires xomnicron | grep -q 'libXrender' || { echo "The RPM doesn't name the libraries its window needs"; exit 1; } ;;
   appimage)
     chmod +x "$file"
     # CI machines have no FUSE: run the AppImage's contents directly (users just double-click it).

@@ -7,6 +7,14 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases/latest"><img src="https://img.shields.io/github/v/release/dev-shinigami-2026/X-Omnicron?style=flat-square&label=release&color=4F5BEA" alt="Latest release"></a>
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/actions/workflows/build.yml"><img src="https://img.shields.io/github/actions/workflow/status/dev-shinigami-2026/X-Omnicron/build.yml?branch=main&style=flat-square&label=build" alt="Build status"></a>
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases"><img src="https://img.shields.io/github/downloads/dev-shinigami-2026/X-Omnicron/total?style=flat-square&color=B93A0B" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/dev-shinigami-2026/X-Omnicron?style=flat-square&color=2E9E6A" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%C2%B7%20macOS%20%C2%B7%20Linux%20%C2%B7%20Android-555?style=flat-square" alt="Platforms: Windows, macOS, Linux, Android">
+</p>
+
+<p align="center">
   <a href="#-download"><b>📥 Download</b></a> &nbsp;·&nbsp;
   <a href="#-what-it-does"><b>✨ Features</b></a> &nbsp;·&nbsp;
   <a href="#-connect-a-phone-and-a-computer"><b>🔗 Connect</b></a> &nbsp;·&nbsp;
@@ -53,9 +61,9 @@ system can do and how it was tested:
 > [!NOTE]
 > Every download is built and tested automatically by GitHub from the code in this repository. A
 > package is only published after it was installed and started on a clean machine of that system.
-> The current downloads are **test builds (pre-release)**: not every system has been tried by a
-> person yet. There is no iOS app; an iPad can use the new **web viewer** in Safari to show and
-> control the computer's screen (preview, not yet tested on a real iPad).
+> What's new in each version: [CHANGELOG.md](CHANGELOG.md). There is no iOS app; an iPad can use
+> the new **web viewer** in Safari to show and control the computer's screen (preview, not yet
+> tested on a real iPad).
 
 > [!IMPORTANT]
 > **Checked before publishing:** every file is scanned for malware, and GitHub signs a proof that it
@@ -190,6 +198,12 @@ On Linux and macOS use `./gradlew` instead of `.\gradlew.bat`.
 | 📱 `android/` | Android app (Jetpack Compose) |
 | ⚙️ `.github/workflows/` | Builds, tests and releases every package |
 | 📦 `X-Omnicron-Distribution/` | Installation guide, release notes, supported platforms |
+
+## 🤝 Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+Found a security problem? Please report it privately as described in [SECURITY.md](SECURITY.md),
+not in a public issue. How a version is published: [RELEASING.md](RELEASING.md).
 
 ## 📄 License
 

@@ -110,8 +110,12 @@ compose.desktop {
 }
 
 // jpackage can't look up the RPM's library dependencies when it runs on Ubuntu, so the RPM would
-// install on a system without fontconfig and then fail to open its window. Name it (same package
-// name on Fedora, RHEL and openSUSE; every desktop has it anyway).
+// install on a system without them and then fail to open its window. Name the libraries the
+// window needs (fonts and X11 for Java's AWT) by library name, which Fedora, RHEL and openSUSE
+// all understand although their package names differ. Every desktop has them anyway.
+val rpmLibraries = listOf(
+    "libfontconfig.so.1", "libX11.so.6", "libXext.so.6", "libXi.so.6", "libXrender.so.1", "libXtst.so.6",
+).joinToString(", ") { "$it()(64bit)" }
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
-    if (targetFormat == TargetFormat.Rpm) freeArgs.addAll("--linux-package-deps", "fontconfig")
+    if (targetFormat == TargetFormat.Rpm) freeArgs.addAll("--linux-package-deps", rpmLibraries)
 }

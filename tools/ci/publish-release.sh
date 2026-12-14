@@ -26,7 +26,8 @@ if [ "$mode" = prepare ]; then
   cp "${new[@]}" fresh/
   # Packages already on this release (e.g. added by the Apple-silicon workflow) stay on it.
   if gh release view "$TAG" >/dev/null 2>&1; then
-    gh release download "$TAG" --dir existing --pattern 'X-Omnicron-*'
+    # (A release created on the website has no packages yet.)
+    gh release download "$TAG" --dir existing --pattern 'X-Omnicron-*' || echo "No packages on $TAG yet."
     for f in existing/X-Omnicron-*; do [ -e "release/$(basename "$f")" ] || cp "$f" release/; done
   fi
   files=(release/X-Omnicron-*)

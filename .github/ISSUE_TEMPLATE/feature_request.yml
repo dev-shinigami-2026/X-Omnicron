@@ -1,0 +1,21 @@
+name: Feature request
+description: An idea to make X Omnicron better.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The task or problem, in your own words.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could X Omnicron help?
+  - type: dropdown
+    id: systems
+    attributes:
+      label: Systems
+      multiple: true
+      options: [Windows, macOS, Linux, Android, iPad / browser (web viewer)]

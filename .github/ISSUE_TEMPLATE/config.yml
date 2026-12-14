@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/dev-shinigami-2026/X-Omnicron/security/advisories/new
+    about: Please report vulnerabilities privately, not in a public issue.
+  - name: Installation help
+    url: https://github.com/dev-shinigami-2026/X-Omnicron/blob/main/X-Omnicron-Distribution/Documentation/INSTALLATION.md
+    about: Step-by-step installation for every system.
