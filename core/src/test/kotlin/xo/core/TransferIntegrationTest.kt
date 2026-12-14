@@ -63,13 +63,13 @@ class TransferIntegrationTest {
         fun t(id: String): TransferView? = engine.transfers.value.firstOrNull { it.id == id }
     }
 
-    private fun waitFor(what: String, timeoutMs: Long = 20_000, cond: () -> Boolean) {
+    private fun waitFor(what: String, timeoutMs: Long = 20_000, detail: () -> String = { "" }, cond: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < end) {
             if (cond()) return
             Thread.sleep(25)
         }
-        fail("Timed out waiting for: $what")
+        fail("Timed out waiting for: $what ${detail()}".trim())
     }
 
     private fun pairedPair(wrapA: (FileAccess) -> FileAccess = { it }, wrapB: (FileAccess) -> FileAccess = { it }): Pair<Device, Device> {
@@ -316,9 +316,12 @@ class TransferIntegrationTest {
             phone.engine.pause(id)
             waitFor("paused") { pc.t(id)?.state == TransferState.PAUSED }
             phone.engine.resume(id)
-            waitFor("active") { phone.t(id)?.state == TransferState.ACTIVE }
+            // On a fast machine the rest of the file can arrive between two checks, so "resumed"
+            // means running, waiting its turn, or already done. A timeout names the state it was in.
+            val resumed = setOf(TransferState.ACTIVE, TransferState.QUEUED, TransferState.COMPLETED)
+            waitFor("resumed", detail = { "(phone: ${phone.t(id)?.state}, PC: ${pc.t(id)?.state})" }) { phone.t(id)?.state in resumed }
             pc.engine.cancel(id)
-            waitFor("cancelled") { phone.t(id)?.state == TransferState.CANCELLED }
+            waitFor("cancelled or done") { phone.t(id)?.state.let { it == TransferState.CANCELLED || it == TransferState.COMPLETED } }
             pc.engine.retry(id) // Not retryable once cancelled: must simply do nothing.
             pc.engine.clearFinished()
             waitFor("cleared") { pc.engine.transfers.value.isEmpty() }
