@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 170" width="300" height="170" role="img" aria-label="Download for Windows 10 and 11, x64 and ARM64: .exe or .msi">
+  <defs>
+    <clipPath id="c"><rect width="300" height="170" rx="20"/></clipPath>
+    <filter id="b" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
+    <style>text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }</style>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="300" height="170" fill="#15171B"/>
+    <circle cx="40" cy="20" r="70" fill="#4F5BEA" fill-opacity=".55" filter="url(#b)"/>
+  </g>
+  <rect x="1" y="1" width="298" height="168" rx="19" fill="none" stroke="#9BA3FF" stroke-opacity=".55" stroke-width="2"/>
+  <rect x="22" y="22" width="48" height="48" rx="13" fill="#4F5BEA"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(22 22)">
+    <rect x="12" y="13" width="24" height="22" rx="3"/>
+    <path d="M12 19.5 H36"/>
+    <path d="M24 19.5 V35"/>
+  </g>
+  <circle cx="256" cy="46" r="20" fill="#9BA3FF" fill-opacity=".16" stroke="#9BA3FF" stroke-opacity=".8"/>
+  <path d="M256 37 v16 m-6.5 -6.5 l6.5 6.5 l6.5 -6.5" fill="none" stroke="#C4C9FF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="22" y="108" font-size="26" font-weight="800" fill="#F1F3F6">Windows</text>
+  <text x="22" y="131" font-size="14" font-weight="500" fill="#A6ACB7">10 · 11 — x64 and ARM64</text>
+  <text x="22" y="153" font-size="13" font-weight="700" fill="#9BA3FF">.exe  ·  .msi</text>
+</svg>

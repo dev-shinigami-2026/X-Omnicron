@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 170" width="300" height="170" role="img" aria-label="Download for Android 8.0 and newer: .apk">
+  <defs>
+    <clipPath id="c"><rect width="300" height="170" rx="20"/></clipPath>
+    <filter id="b" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="30"/></filter>
+    <style>text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }</style>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="300" height="170" fill="#15171B"/>
+    <circle cx="40" cy="20" r="70" fill="#B93A0B" fill-opacity=".7" filter="url(#b)"/>
+  </g>
+  <rect x="1" y="1" width="298" height="168" rx="19" fill="none" stroke="#FF9F6B" stroke-opacity=".55" stroke-width="2"/>
+  <rect x="22" y="22" width="48" height="48" rx="13" fill="#B93A0B"/>
+  <g fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(22 22)">
+    <rect x="16.5" y="10.5" width="15" height="27" rx="3.5"/>
+    <path d="M22 33 H26"/>
+  </g>
+  <circle cx="256" cy="46" r="20" fill="#FF9F6B" fill-opacity=".16" stroke="#FF9F6B" stroke-opacity=".8"/>
+  <path d="M256 37 v16 m-6.5 -6.5 l6.5 6.5 l6.5 -6.5" fill="none" stroke="#FFC9A8" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="22" y="108" font-size="26" font-weight="800" fill="#F1F3F6">Android</text>
+  <text x="22" y="131" font-size="14" font-weight="500" fill="#A6ACB7">8.0 and newer</text>
+  <text x="22" y="153" font-size="13" font-weight="700" fill="#FF9F6B">.apk</text>
+</svg>

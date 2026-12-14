@@ -1,62 +1,150 @@
-# X Omnicron
+<p align="center">
+  <img src="docs/readme/banner.svg" width="100%" alt="X Omnicron: One Ecosystem. All Your Devices. Zero Internet Dependency.">
+</p>
 
-**One Ecosystem. All Your Devices. Zero Internet Dependency.**
+<p align="center">
+  <img src="docs/readme/pills.svg" width="760" alt="No cloud, no account · TLS 1.3 encrypted · AES-256 storage · Wi-Fi, hotspot or USB · Open source, MIT">
+</p>
 
-X Omnicron connects your computers and phones directly, over your own Wi-Fi, a phone hotspot or a
-USB cable. There is no account, no cloud server and no internet connection involved: your files,
-messages and screen go straight from one of your devices to another, encrypted.
+<p align="center">
+  <a href="#-download"><b>📥 Download</b></a> &nbsp;·&nbsp;
+  <a href="#-what-it-does"><b>✨ Features</b></a> &nbsp;·&nbsp;
+  <a href="#-connect-a-phone-and-a-computer"><b>🔗 Connect</b></a> &nbsp;·&nbsp;
+  <a href="#-privacy-and-security"><b>🔒 Security</b></a> &nbsp;·&nbsp;
+  <a href="#-build-from-source"><b>🧰 Build</b></a>
+</p>
 
-## Download
+<p align="center">
+  X Omnicron connects your computers and phones <b>directly</b>, over your own Wi-Fi, a phone hotspot
+  or a USB cable.<br>No account, no cloud server, no internet: your files, messages and screen go
+  straight from one of your devices to another, <b>encrypted</b>.
+</p>
 
-**[⬇ Download the latest version](../../releases)** and pick the file for your system:
+<p align="center"><img src="docs/readme/divider.svg" width="100%" alt=""></p>
 
-| Your system | File to download |
-| --- | --- |
-| Windows 10 / 11 (most PCs) | `…-Windows-x64.exe` |
-| Windows 11 on ARM (Snapdragon PCs) | `…-Windows-arm64.exe` |
-| Android 8.0 and newer | `…-Android.apk` or `…-Android-test.apk` |
-| Mac with Apple silicon (M1 and later) | `…-macOS-arm64.dmg` |
-| Mac with Intel processor | `…-macOS-x64.dmg` |
-| Ubuntu, Debian, Linux Mint | `…-Ubuntu-Debian-x64.deb` |
-| Fedora, RHEL, openSUSE | `…-Fedora-x64.rpm` |
-| Any other Linux | `…-Linux-x64.AppImage` |
+## 📥 Download
 
-Step-by-step installation for each system:
-[INSTALLATION.md](X-Omnicron-Distribution/Documentation/INSTALLATION.md). What each system can do and
-how it was tested: [SUPPORTED-PLATFORMS.md](X-Omnicron-Distribution/Documentation/SUPPORTED-PLATFORMS.md).
+<p align="center">
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases"><img src="docs/readme/dl-windows.svg" width="300" alt="Download for Windows"></a>
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases"><img src="docs/readme/dl-macos.svg" width="300" alt="Download for macOS"></a>
+  <br>
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases"><img src="docs/readme/dl-linux.svg" width="300" alt="Download for Linux"></a>
+  <a href="https://github.com/dev-shinigami-2026/X-Omnicron/releases"><img src="docs/readme/dl-android.svg" width="300" alt="Download for Android"></a>
+</p>
 
-Every download is built and tested automatically by GitHub from the code in this repository. A
-package is only published after it was installed and started on a clean machine of that system.
-The current downloads are **test builds (pre-release)**: not every system has been tried by a person
-yet. iOS and iPadOS are not available (there is no iOS app yet).
+On the [releases page](https://github.com/dev-shinigami-2026/X-Omnicron/releases), pick the file for your system:
 
-**Checked before publishing:** every file is scanned for malware, and GitHub signs a proof that it
-was built from this repository's code (a *build provenance attestation*); the release page shows
-both, and [INSTALLATION.md](X-Omnicron-Distribution/Documentation/INSTALLATION.md#check-the-download-optional)
-explains how to check a download yourself. The installers are not yet signed with a paid publisher
-certificate, so Windows may show "Windows protected your PC" (**More info → Run anyway**) and
-macOS may ask you to right-click → **Open** the first time.
+| | Your system | File to download |
+| :---: | --- | --- |
+| 🟦 | Windows 10 / 11 (most PCs) | `…-Windows-x64.exe` |
+| 🟦 | Windows 11 on ARM (Snapdragon PCs) | `…-Windows-arm64.exe` |
+| 🟧 | Android 8.0 and newer | `…-Android.apk` or `…-Android-test.apk` |
+| 🟪 | Mac with Apple silicon (M1 and later) | `…-macOS-arm64.dmg` |
+| 🟪 | Mac with Intel processor | `…-macOS-x64.dmg` |
+| 🟩 | Ubuntu, Debian, Linux Mint | `…-Ubuntu-Debian-x64.deb` |
+| 🟩 | Fedora, RHEL, openSUSE | `…-Fedora-x64.rpm` |
+| 🟩 | Any other Linux | `…-Linux-x64.AppImage` |
 
-## What it does
+📘 Step-by-step installation for each system:
+[INSTALLATION.md](X-Omnicron-Distribution/Documentation/INSTALLATION.md) &nbsp;·&nbsp; 🧪 What each
+system can do and how it was tested:
+[SUPPORTED-PLATFORMS.md](X-Omnicron-Distribution/Documentation/SUPPORTED-PLATFORMS.md)
 
-- **Finds your devices by itself** on the same network or over a USB cable. No IP addresses to type.
-- **Pairing you confirm on both screens**: both devices show the same 6-digit code. An optional
-  connection password can be required for new devices.
-- **File transfer** in both directions, with large files, folders, pause and resume, and a history.
-- **Messages** between your devices, and **Share from any Android app** to your computer.
-- **Phone notifications on the computer** (opt-in on the phone).
-- **Shared clipboard**, **remote control** (mouse and keyboard) and the **phone as a second screen**.
-- **Security Center**: per-device permissions (Allowed, Ask every time, Blocked), active sessions,
-  alerts and a tamper-evident connection history.
-- **Runs in the background** in the system tray, and can start when you sign in to Windows.
+> [!NOTE]
+> Every download is built and tested automatically by GitHub from the code in this repository. A
+> package is only published after it was installed and started on a clean machine of that system.
+> The current downloads are **test builds (pre-release)**: not every system has been tried by a
+> person yet. iOS and iPadOS are not available (there is no iOS app yet).
 
-## Privacy and security
+> [!IMPORTANT]
+> **Checked before publishing:** every file is scanned for malware, and GitHub signs a proof that it
+> was built from this repository's code (a *build provenance attestation*). The release page shows
+> both, and [INSTALLATION.md](X-Omnicron-Distribution/Documentation/INSTALLATION.md#check-the-download-optional)
+> explains how to check a download yourself. The installers are not yet signed with a publisher
+> certificate, so Windows may show "Windows protected your PC" (**More info → Run anyway**) and
+> macOS may ask you to right-click → **Open** the first time.
 
-- Every connection is encrypted and authenticated (TLS 1.3 with keys pinned at pairing).
-- Everything stored on the device (keys, trusted devices, settings, history) is encrypted with
-  AES-256-GCM. The key is sealed by Windows DPAPI or the Android Keystore. On macOS and Linux it is
-  kept in an owner-only file.
-- Nothing is sent to the internet, and there are no accounts.
+## ✨ What it does
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <h3>📡 Finds devices itself</h3>
+      On the same network or over a USB cable. No IP addresses to type.
+    </td>
+    <td width="33%" valign="top">
+      <h3>🔢 Pairing you confirm</h3>
+      Both devices show the same 6-digit code. An optional connection password can be required for new devices.
+    </td>
+    <td width="33%" valign="top">
+      <h3>📁 File transfer</h3>
+      Both directions, large files and folders, pause and resume, with a history.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>💬 Messages &amp; Share</h3>
+      Chat between your devices, and <b>Share</b> from any Android app straight to your computer.
+    </td>
+    <td valign="top">
+      <h3>🔔 Phone notifications</h3>
+      See your phone's notifications on the computer (opt-in on the phone).
+    </td>
+    <td valign="top">
+      <h3>📋 Shared clipboard</h3>
+      Copy on one device, paste on another.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🖱️ Remote control</h3>
+      Use your phone as the computer's mouse and keyboard.
+    </td>
+    <td valign="top">
+      <h3>🖥️ Second screen</h3>
+      Turn your phone into an extra monitor for your computer.
+    </td>
+    <td valign="top">
+      <h3>🛡️ Security Center</h3>
+      Per-device permissions (Allowed, Ask every time, Blocked), active sessions, alerts and a tamper-evident history.
+    </td>
+  </tr>
+</table>
+
+🌙 It **runs in the background** in the system tray, and can start when you sign in to Windows.
+
+## 🔗 Connect a phone and a computer
+
+```mermaid
+flowchart LR
+    PC["💻 Computer"] <-->|"🔒 encrypted, direct"| PH["📱 Phone"]
+    PC -. "✖ never" .- CL["☁️ Cloud / internet"]
+    PH -. "✖ never" .- CL
+    classDef pc fill:#4F5BEA,stroke:#9BA3FF,color:#FFFFFF
+    classDef ph fill:#B93A0B,stroke:#FF9F6B,color:#FFFFFF
+    classDef cl fill:#23262C,stroke:#6B717C,color:#A6ACB7,stroke-dasharray:5 5
+    class PC pc
+    class PH ph
+    class CL cl
+```
+
+1. 📶 Put both on the same Wi-Fi, or turn on the phone's hotspot and join it from the computer.
+   Internet access isn't needed.
+2. 🚀 Open X Omnicron on both. On Windows, **allow it through the firewall on private networks**
+   the first time.
+3. 🤝 The other device appears by itself. Press **Pair**, check that the codes match on both
+   screens, and confirm on both.
+
+> [!TIP]
+> Guest and public Wi-Fi networks often block device-to-device traffic. A phone hotspot avoids that.
+
+## 🔒 Privacy and security
+
+| | |
+| :---: | --- |
+| 🔐 | Every connection is encrypted and authenticated (TLS 1.3 with keys pinned at pairing). |
+| 🗄️ | Everything stored on the device (keys, trusted devices, settings, history) is encrypted with AES-256-GCM. The key is sealed by Windows DPAPI or the Android Keystore. On macOS and Linux it is kept in an owner-only file. |
+| 🚫 | Nothing is sent to the internet, and there are no accounts. |
 
 No software can promise to be completely secure; the release notes list the known limits.
 
@@ -81,18 +169,7 @@ runs, it announces this device's name on the local network so your other devices
 Files, messages, the clipboard, the screen and phone notifications go only to devices you have
 paired, and only when you use those features. Nothing is sent to the internet.
 
-## Connecting a phone and a computer
-
-1. Put both on the same Wi-Fi, or turn on the phone's hotspot and join it from the computer.
-   Internet access isn't needed.
-2. Open X Omnicron on both. On Windows, **allow it through the firewall on private networks**
-   the first time.
-3. The other device appears by itself. Press **Pair**, check that the codes match on both
-   screens, and confirm on both.
-
-Guest and public Wi-Fi networks often block device-to-device traffic; a hotspot avoids that.
-
-## Building from source
+## 🧰 Build from source
 
 Requirements: JDK 17 or newer. The Android app also needs the Android SDK.
 
@@ -107,12 +184,18 @@ On Linux and macOS use `./gradlew` instead of `.\gradlew.bat`.
 
 | Folder | Contents |
 | --- | --- |
-| `core/` | Shared Kotlin library: discovery, pairing, encryption, transfers, messages, streaming |
-| `desktop/` | Computer app for Windows, macOS and Linux (Compose for Desktop) |
-| `android/` | Android app (Jetpack Compose) |
-| `.github/workflows/` | Builds, tests and publishes every package |
-| `X-Omnicron-Distribution/` | Installation guide, release notes, supported platforms |
+| 🧩 `core/` | Shared Kotlin library: discovery, pairing, encryption, transfers, messages, streaming |
+| 🖥️ `desktop/` | Computer app for Windows, macOS and Linux (Compose for Desktop) |
+| 📱 `android/` | Android app (Jetpack Compose) |
+| ⚙️ `.github/workflows/` | Builds, tests and releases every package |
+| 📦 `X-Omnicron-Distribution/` | Installation guide, release notes, supported platforms |
 
-## License
+## 📄 License
 
 X Omnicron is open source under the [MIT License](LICENSE).
+
+<p align="center"><img src="docs/readme/divider.svg" width="100%" alt=""></p>
+
+<p align="center">
+  <sub><b>X Omnicron</b> · your devices, talking to each other, and nobody else.</sub>
+</p>

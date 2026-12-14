@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
+  <title id="t">X Omnicron</title>
+  <desc id="d">One Ecosystem. All Your Devices. Zero Internet Dependency. A computer, a phone and a tablet connected directly, with no cloud in between.</desc>
+  <defs>
+    <clipPath id="card"><rect width="1280" height="420" rx="28"/></clipPath>
+    <filter id="blur" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="70"/></filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6"/></filter>
+    <linearGradient id="title" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#B4BBFF"/>
+      <stop offset=".45" stop-color="#CDA8FF"/>
+      <stop offset="1" stop-color="#5CC4F0"/>
+    </linearGradient>
+    <linearGradient id="logo" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#5D69F2"/>
+      <stop offset="1" stop-color="#8B3FD9"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0" x2="1" y1="0" y2="1">
+      <stop offset="0" stop-color="#1D2140"/>
+      <stop offset="1" stop-color="#15171B"/>
+    </linearGradient>
+    <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.3" fill="#FFFFFF" fill-opacity=".07"/>
+    </pattern>
+    <style>
+      .blob { animation: drift 16s ease-in-out infinite alternate; }
+      .b2 { animation-duration: 21s; animation-direction: alternate-reverse; }
+      .b3 { animation-duration: 18s; }
+      @keyframes drift { from { transform: translate(0, 0); } to { transform: translate(60px, -30px); } }
+      .flow { stroke-dasharray: 7 9; animation: dash 1.4s linear infinite; }
+      @keyframes dash { to { stroke-dashoffset: -32; } }
+      .pulse { animation: pulse 2.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+      @keyframes pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+      text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif; }
+      @media (prefers-reduced-motion: reduce) { .blob, .flow, .pulse { animation: none; } }
+    </style>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1280" height="420" fill="#0D0E11"/>
+    <g filter="url(#blur)">
+      <circle class="blob" cx="170" cy="60" r="190" fill="#4F5BEA" fill-opacity=".55"/>
+      <circle class="blob b2" cx="760" cy="430" r="200" fill="#8B3FD9" fill-opacity=".40"/>
+      <circle class="blob b3" cx="1190" cy="70" r="170" fill="#0B6E99" fill-opacity=".55"/>
+      <circle class="blob" cx="1120" cy="440" r="140" fill="#B93A0B" fill-opacity=".30"/>
+    </g>
+    <rect width="1280" height="420" fill="url(#dots)"/>
+  </g>
+  <rect x=".5" y=".5" width="1279" height="419" rx="27.5" fill="none" stroke="#FFFFFF" stroke-opacity=".08"/>
+
+  <!-- Logo: the app icon -->
+  <g transform="translate(80 64) scale(.234)">
+    <rect x="32" y="32" width="448" height="448" rx="110" fill="url(#logo)"/>
+    <g fill="none" stroke="#FFFFFF" stroke-width="30" stroke-linecap="round">
+      <path d="M185 182 L333 330"/>
+      <path d="M330 180 L180 326"/>
+      <path d="M268 160 C205 182 142 238 150 290"/>
+      <path d="M368 222 C382 282 312 336 245 352"/>
+    </g>
+  </g>
+
+  <text x="78" y="250" font-size="78" font-weight="800" letter-spacing="-1.5" fill="url(#title)">X Omnicron</text>
+  <text x="81" y="296" font-size="23" font-weight="500" fill="#C9CED6">One Ecosystem. All Your Devices. Zero Internet Dependency.</text>
+
+  <!-- Platform chips -->
+  <g font-size="15" font-weight="600" text-anchor="middle">
+    <rect x="80" y="326" width="106" height="34" rx="17" fill="#4F5BEA" fill-opacity=".18" stroke="#9BA3FF" stroke-opacity=".7"/>
+    <text x="133" y="348" fill="#C4C9FF">Windows</text>
+    <rect x="196" y="326" width="92" height="34" rx="17" fill="#8B3FD9" fill-opacity=".18" stroke="#CDA8FF" stroke-opacity=".7"/>
+    <text x="242" y="348" fill="#E2CCFF">macOS</text>
+    <rect x="298" y="326" width="80" height="34" rx="17" fill="#0B6E99" fill-opacity=".22" stroke="#5CC4F0" stroke-opacity=".7"/>
+    <text x="338" y="348" fill="#A8E2F8">Linux</text>
+    <rect x="388" y="326" width="100" height="34" rx="17" fill="#B93A0B" fill-opacity=".22" stroke="#FF9F6B" stroke-opacity=".7"/>
+    <text x="438" y="348" fill="#FFC9A8">Android</text>
+  </g>
+
+  <!-- No cloud -->
+  <g transform="translate(908 52)">
+    <path d="M22 54 a18 18 0 0 1 2-36 a26 26 0 0 1 49-6 a20 20 0 0 1 21 27 a15 15 0 0 1-5 15 z" fill="#FF9F6B" fill-opacity=".08" stroke="#FF9F6B" stroke-opacity=".75" stroke-width="3" stroke-linejoin="round"/>
+    <path d="M8 66 L100 2" stroke="#FF6B6B" stroke-width="4" stroke-linecap="round"/>
+    <text x="120" y="32" font-size="14" font-weight="600" fill="#FF9F6B">no cloud</text>
+    <text x="120" y="52" font-size="14" font-weight="600" fill="#8A909B">no account · no internet</text>
+  </g>
+
+  <!-- Connections -->
+  <g fill="none" stroke-width="3" stroke-linecap="round">
+    <path class="flow" d="M1066 214 C1100 196 1118 186 1146 182" stroke="#5CC4F0"/>
+    <path class="flow" d="M1066 262 C1092 292 1104 318 1124 326" stroke="#CDA8FF"/>
+  </g>
+
+  <!-- Laptop -->
+  <g>
+    <rect x="852" y="158" width="212" height="136" rx="12" fill="url(#screen)" stroke="#9BA3FF" stroke-width="3"/>
+    <path d="M826 300 H1090 a6 6 0 0 1-6 14 H832 a6 6 0 0 1-6-14 z" fill="#23262C" stroke="#9BA3FF" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="874" y="182" width="78" height="10" rx="5" fill="#9BA3FF" fill-opacity=".55"/>
+    <rect x="874" y="202" width="168" height="8" rx="4" fill="#FFFFFF" fill-opacity=".12"/>
+    <rect x="874" y="218" width="132" height="8" rx="4" fill="#FFFFFF" fill-opacity=".12"/>
+    <rect x="874" y="242" width="96" height="30" rx="8" fill="#4F5BEA"/>
+    <text x="922" y="262" font-size="13" font-weight="700" fill="#FFFFFF" text-anchor="middle">Paired</text>
+    <circle class="pulse" cx="1024" cy="257" r="7" fill="#3DD68C"/>
+  </g>
+
+  <!-- Phone -->
+  <g>
+    <rect x="1148" y="118" width="72" height="134" rx="15" fill="url(#screen)" stroke="#5CC4F0" stroke-width="3"/>
+    <rect x="1170" y="128" width="28" height="5" rx="2.5" fill="#5CC4F0" fill-opacity=".6"/>
+    <rect x="1160" y="150" width="48" height="8" rx="4" fill="#FFFFFF" fill-opacity=".14"/>
+    <rect x="1160" y="166" width="36" height="8" rx="4" fill="#FFFFFF" fill-opacity=".14"/>
+    <rect x="1160" y="198" width="48" height="36" rx="8" fill="#0B6E99" fill-opacity=".7"/>
+    <path d="M1176 216 l6 6 l11-12" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- Tablet -->
+  <g>
+    <rect x="1126" y="284" width="112" height="84" rx="12" fill="url(#screen)" stroke="#CDA8FF" stroke-width="3"/>
+    <rect x="1140" y="298" width="56" height="8" rx="4" fill="#CDA8FF" fill-opacity=".55"/>
+    <rect x="1140" y="316" width="84" height="8" rx="4" fill="#FFFFFF" fill-opacity=".12"/>
+    <rect x="1140" y="334" width="40" height="22" rx="6" fill="#8B3FD9" fill-opacity=".75"/>
+  </g>
+
+  <!-- Lock badges on the links -->
+  <g>
+    <circle cx="1104" cy="196" r="15" fill="#0D0E11" stroke="#3DD68C" stroke-width="2.5"/>
+    <rect x="1097" y="196" width="14" height="10" rx="2" fill="#3DD68C"/>
+    <path d="M1100 196 v-4 a4 4 0 0 1 8 0 v4" fill="none" stroke="#3DD68C" stroke-width="2.2"/>
+    <circle cx="1098" cy="300" r="15" fill="#0D0E11" stroke="#3DD68C" stroke-width="2.5"/>
+    <rect x="1091" y="300" width="14" height="10" rx="2" fill="#3DD68C"/>
+    <path d="M1094 300 v-4 a4 4 0 0 1 8 0 v4" fill="none" stroke="#3DD68C" stroke-width="2.2"/>
+  </g>
+
+  <text x="1000" y="390" font-size="13" font-weight="600" fill="#8A909B" text-anchor="middle">encrypted · device to device</text>
+</svg>
