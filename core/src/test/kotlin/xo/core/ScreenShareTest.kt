@@ -133,7 +133,9 @@ class ScreenShareTest {
         val fake = FakeScreen()
         val (pc, phone) = paired(fake, null)
 
+        // Each side introduces itself on connecting; the two messages cross, so wait for both.
         waitFor("phone knows the PC") { phone.screen.targets.value[pc.id] != null }
+        waitFor("PC knows the phone") { pc.screen.targets.value[phone.id] != null }
         val before = phone.screen.targets.value[pc.id]!!
         assertEquals(false, before.allowed)
         assertTrue(before.displays.isEmpty(), "Display names must not be revealed before permission")

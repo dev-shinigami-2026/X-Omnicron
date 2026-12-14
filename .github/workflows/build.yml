@@ -241,6 +241,11 @@ jobs:
     name: macOS arm64
     needs: version
     runs-on: macos-15
+    # GitHub often has no Apple-silicon Mac free ("not acquired by Runner ... due to capacity
+    # constraints") and cancels the job after waiting. That says nothing about the code, so it must
+    # not mark the whole build as failed: the release then lists this package as missing, and the
+    # summary says so. Re-run the job later to add it.
+    continue-on-error: true
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
@@ -465,4 +470,8 @@ jobs:
             echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
             echo
             echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed, started and passed the malware scan are published."
+            if [ "$(echo "$RESULTS" | jq -r '."macos-arm".result')" != "success" ]; then
+              echo
+              echo "> **macOS (Apple silicon) is missing from this build.** GitHub often has no Apple-silicon Mac free and cancels the job after waiting; that is not a code failure. To add it, open this run and choose **Re-run failed jobs** later."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
