@@ -117,16 +117,16 @@ system can do and how it was tested:
 
 ```mermaid
 flowchart LR
-    PC["💻 Computer"] <-->|"🔒 encrypted, direct"| PH["📱 Phone"]
-    PC -. "✖ never" .- CL["☁️ Cloud / internet"]
-    PH -. "✖ never" .- CL
+    PC["💻 Computer"] <-->|"📶 same Wi-Fi"| PH["📱 Phone"]
+    PC <-->|"📡 phone hotspot"| PH
+    PC <-->|"🔌 USB cable"| PH
     classDef pc fill:#4F5BEA,stroke:#9BA3FF,color:#FFFFFF
     classDef ph fill:#B93A0B,stroke:#FF9F6B,color:#FFFFFF
-    classDef cl fill:#23262C,stroke:#6B717C,color:#A6ACB7,stroke-dasharray:5 5
     class PC pc
     class PH ph
-    class CL cl
 ```
+
+Whichever way you choose, the connection is encrypted and goes straight between the two devices.
 
 1. 📶 Put both on the same Wi-Fi, or turn on the phone's hotspot and join it from the computer.
    Internet access isn't needed.
