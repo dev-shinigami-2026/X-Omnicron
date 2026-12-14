@@ -7,7 +7,10 @@
 #                               same version; a full release is never touched)
 #   publish-release.sh update   add the macOS packages, which finish later, to this commit's release
 # Needs: VERSION, TAG, GH_TOKEN, GH_REPO, GITHUB_SHA, GITHUB_REPOSITORY (set by the workflow).
+# SOURCE_SHA: the commit the packages were built from, when that isn't GITHUB_SHA (a workflow
+# started by another workflow's run).
 set -euo pipefail
+SHA="${SOURCE_SHA:-$GITHUB_SHA}"
 mode="$1"
 shopt -s nullglob
 
@@ -53,7 +56,7 @@ files=(release/X-Omnicron-*)
 
 # ---- Release text
 {
-  echo "**X Omnicron v$VERSION** · test build of commit ${GITHUB_SHA::7} · $(date -u +%Y-%m-%d)"
+  echo "**X Omnicron v$VERSION** · test build of commit ${SHA::7} · $(date -u +%Y-%m-%d)"
   echo
   echo "One Ecosystem. All Your Devices. Zero Internet Dependency. Everything runs between your own devices over Wi-Fi, a hotspot or a USB cable; no account, no cloud."
   echo
@@ -86,7 +89,7 @@ files=(release/X-Omnicron-*)
     echo "| $os | [\`$n\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$n) | $size |"
   done
   echo
-  echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md)."
+  echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md)."
   echo
   echo "iOS and iPadOS: not available (there is no iOS app yet)."
   wanted="Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage"
@@ -105,7 +108,7 @@ files=(release/X-Omnicron-*)
   echo "### Is it safe? How to check your download"
   echo
   echo "- **Virus scan:** $(cat scan-result.md)"
-  echo "- **Proof of origin:** every file carries a signed GitHub *build provenance attestation*: proof that it was built by this repository's public build from commit \`${GITHUB_SHA::7}\`, not changed afterwards. Check it with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`, or see the [attestations page](https://github.com/${GITHUB_REPOSITORY}/attestations)."
+  echo "- **Proof of origin:** every file carries a signed GitHub *build provenance attestation*: proof that it was built by this repository's public build from commit \`${SHA::7}\`, not changed afterwards. Check it with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`, or see the [attestations page](https://github.com/${GITHUB_REPOSITORY}/attestations)."
   echo "- **Checksums:** compare a file's SHA-256 with \`CHECKSUMS.txt\` (Windows: \`Get-FileHash FILE\`; macOS/Linux: \`shasum -a 256 FILE\`)."
   echo "- **Why Windows or macOS may still warn:** the installers are not yet signed with a paid publisher certificate, so Windows SmartScreen says *\"Windows protected your PC\"* (choose **More info → Run anyway**) and macOS says it can't check the developer (right-click the app → **Open**). That warning is about the missing publisher signature, not about anything found in the file. No software can promise to be completely secure; the release notes list the known limits."
   echo "- **Code signing policy:** who builds, reviews and approves signed releases, and what the app sends over the network: [Code signing policy](https://github.com/${GITHUB_REPOSITORY}#code-signing-policy)."
@@ -124,13 +127,13 @@ fi
 if [ "$mode" = create ]; then
   # Replace the previous test build of this version, tag included, so it points at this commit.
   if [ "$state" = test ]; then gh release delete "$TAG" --cleanup-tag --yes; fi
-  gh release create "$TAG" release/* --target "$GITHUB_SHA" --prerelease \
+  gh release create "$TAG" release/* --target "$SHA" --prerelease \
     --title "X Omnicron v$VERSION (test build)" --notes-file release-body.md
 else
   [ "$state" = test ] || { echo "::warning::No test release $TAG to add the macOS packages to."; exit 0; }
   # Only this commit's release: a newer upload may already have replaced it.
   tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || echo "")
-  if [ "$tagged" != "$GITHUB_SHA" ]; then
+  if [ "$tagged" != "$SHA" ]; then
     echo "::notice::$TAG now belongs to a newer commit; these macOS packages are not added to it."
     exit 0
   fi

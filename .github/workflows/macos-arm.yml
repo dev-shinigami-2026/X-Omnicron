@@ -1,0 +1,117 @@
+# macOS for Apple silicon, in its own workflow.
+#
+# GitHub often has no Apple-silicon Mac free: the job then waits and is cancelled ("not acquired
+# by Runner ... due to capacity constraints") without running anything. Inside the Build workflow
+# that marked every build as failed although nothing was wrong with the code, so it runs here:
+# after a successful Build of the main branch, from the same commit, and it adds the .dmg to that
+# build's release (malware scan, checksums and provenance as for every other package).
+#
+# If it was cancelled for lack of a Mac: Actions -> "macOS (Apple silicon)" -> the run ->
+# "Re-run all jobs". A newer Build replaces a run that is still waiting.
+name: macOS (Apple silicon)
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-arm-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  macos-arm:
+    name: macOS arm64
+    # Only after a successful Build of a push to the default branch (which also ran the macOS tests).
+    if: >-
+      github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+    runs-on: macos-15
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ github.event.workflow_run.head_sha }}' }
+      - id: v
+        run: echo "version=$(sed -nE 's/.*APP_VERSION = "([^"]+)".*/\1/p' core/src/main/kotlin/xo/core/Model.kt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Signing certificate (when provided)
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          mkdir -p logs
+          if [ -z "$P12" ]; then echo "Not signed or notarised: no MACOS_CERT_P12_BASE64 secret." | tee logs/signing.log; exit 0; fi
+          kc="$RUNNER_TEMP/build.keychain"; kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc"
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+      - name: Build DMG
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p logs
+          tasks=":desktop:packageDmg"
+          if [ -n "$MACOS_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ]; then tasks="$tasks :desktop:notarizeDmg"; fi
+          bash ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
+          test "${PIPESTATUS[0]}" = 0
+      - name: Mount, launch and remove
+        run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg arm64 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
+      - name: Name the disk image
+        run: |
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v${{ steps.v.outputs.version }}-macOS-arm64.dmg"
+      - uses: actions/upload-artifact@v6
+        with: { name: 'installer-macos-arm64', path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: 'logs-macos-arm64', path: logs/, if-no-files-found: ignore }
+
+  publish:
+    name: Add macOS (Apple silicon)
+    needs: macos-arm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # add to the release
+      actions: read         # read the Build run's packages
+      id-token: write       # sign the provenance attestation (Sigstore)
+      attestations: write   # store it with the repository
+    env:
+      VERSION: ${{ needs.macos-arm.outputs.version }}
+      TAG: v${{ needs.macos-arm.outputs.version }}
+      SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { ref: '${{ github.event.workflow_run.head_sha }}' }
+      # Everything that passed in the Build run, so the page and CHECKSUMS.txt list all of it.
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: 'installer-*'
+          path: artifacts
+          merge-multiple: true
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v7
+        with: { name: 'installer-macos-arm64', path: artifacts }
+      - name: Collect, scan for malware, checksum
+        run: bash tools/ci/publish-release.sh prepare
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@v3
+        with: { subject-path: 'release/*macOS-arm64*' }
+      - name: Add to the release
+        run: bash tools/ci/publish-release.sh update
