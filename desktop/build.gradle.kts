@@ -114,6 +114,7 @@ compose.desktop {
 // needs (fonts and X11 for Java's AWT), as Fedora and RHEL call them. Every desktop has them anyway.
 tasks.withType<org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask>().configureEach {
     if (targetFormat == TargetFormat.Rpm) {
-        freeArgs.addAll("--linux-package-deps", "fontconfig, libX11, libXext, libXi, libXrender, libXtst")
+        // No spaces: Compose hands jpackage its arguments split at spaces.
+        freeArgs.addAll("--linux-package-deps", "fontconfig,libX11,libXext,libXi,libXrender,libXtst")
     }
 }
