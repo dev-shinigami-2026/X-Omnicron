@@ -1,29 +1,55 @@
 #!/usr/bin/env bash
 # Puts the packages in ./artifacts on the repository's Releases page as the pre-release v$VERSION.
+#   publish-release.sh prepare [--without-macos]
+#       collect the packages into ./release, check their sizes, scan them for malware with ClamAV
+#       (the build stops if anything is found) and write CHECKSUMS.txt
 #   publish-release.sh create   first publish of this commit (replaces an earlier test build of the
 #                               same version; a full release is never touched)
-#   publish-release.sh update   add packages that finished later (macOS) to this commit's release
+#   publish-release.sh update   add the macOS packages, which finish later, to this commit's release
 # Needs: VERSION, TAG, GH_TOKEN, GH_REPO, GITHUB_SHA, GITHUB_REPOSITORY (set by the workflow).
 set -euo pipefail
 mode="$1"
-
-mkdir -p release
 shopt -s nullglob
-for f in artifacts/*; do
-  case "$f" in
-    *UNSIGNED*) echo "Skipping $f: not signed." ;;
-    *) cp "$f" release/ ;;
-  esac
-done
+
+if [ "$mode" = prepare ]; then
+  rm -rf release; mkdir -p release
+  for f in artifacts/*; do
+    case "$f" in
+      *UNSIGNED*) echo "Skipping $f: not signed." ;;
+      *macOS*) [ "${2:-}" = --without-macos ] && echo "Skipping $f: macOS is added in its own step." || cp "$f" release/ ;;
+      *) cp "$f" release/ ;;
+    esac
+  done
+  files=(release/X-Omnicron-*)
+  [ "${#files[@]}" -gt 0 ] || { echo "::error::No package passed its tests"; exit 1; }
+  # Nothing empty or truncated is published.
+  for f in "${files[@]}"; do
+    size=$(stat -c %s "$f")
+    [ "$size" -gt 1000000 ] || { echo "::error::$f is only $size bytes"; exit 1; }
+  done
+
+  # Malware scan: the official ClamAV image ships with current virus signatures. Size limits are
+  # raised so no package is skipped, and anything too large to scan fully counts as a finding.
+  docker pull -q clamav/clamav:stable
+  engine=$(docker run --rm --entrypoint clamscan clamav/clamav:stable --version)
+  echo "Scanner: $engine"
+  set +e
+  docker run --rm -v "$PWD/release:/scan:ro" --entrypoint clamscan clamav/clamav:stable \
+    --recursive --infected --alert-exceeds-max=yes --max-filesize=1000M --max-scansize=4000M \
+    --max-files=200000 --max-scantime=1800000 /scan | tee scan.log
+  result=${PIPESTATUS[0]}
+  set -e
+  [ "$result" = 0 ] || { echo "::error::The malware scan did not pass (clamscan exit $result). Nothing is published."; exit 1; }
+  scanned=$(grep -E '^Scanned files' scan.log | head -n1 || true)
+  echo "Scanned with **$engine** (open-source antivirus, current signatures): **no threats found** in ${#files[@]} packages${scanned:+ ($scanned)}." > scan-result.md
+  cat scan-result.md
+
+  (cd release && sha256sum X-Omnicron-* > CHECKSUMS.txt)
+  cat release/CHECKSUMS.txt
+  exit 0
+fi
+
 files=(release/X-Omnicron-*)
-[ "${#files[@]}" -gt 0 ] || { echo "::error::No package passed its tests"; exit 1; }
-# Nothing empty or truncated is published.
-for f in "${files[@]}"; do
-  size=$(stat -c %s "$f")
-  [ "$size" -gt 1000000 ] || { echo "::error::$f is only $size bytes"; exit 1; }
-done
-(cd release && sha256sum X-Omnicron-* > CHECKSUMS.txt)
-cat release/CHECKSUMS.txt
 
 # ---- Release text
 {
@@ -60,22 +86,28 @@ cat release/CHECKSUMS.txt
     echo "| $os | [\`$n\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$n) | $size |"
   done
   echo
-  echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md). To check a download, compare its SHA-256 with \`CHECKSUMS.txt\`."
-  echo
-  echo "Not signed with a paid certificate: Windows may show \"Windows protected your PC\" (choose *More info → Run anyway*) and macOS may say the app can't be checked (right-click the app → *Open*)."
+  echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md)."
   echo
   echo "iOS and iPadOS: not available (there is no iOS app yet)."
   wanted="Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage"
-  # macOS is added later in its own step, so it only counts as missing once that step has run.
-  [ "$mode" = update ] && wanted="$wanted macOS-arm64.dmg macOS-x64.dmg"
   missing=""
   for want in $wanted; do
     ls release/*"$want"* >/dev/null 2>&1 || missing="$missing $want"
   done
-  [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass, or GitHub had no machine free for it; see the Actions run):$missing"; }
-  if [ "$mode" = create ] && ! ls release/*macOS* >/dev/null 2>&1; then
-    echo; echo "macOS downloads are added to this page when the Mac builds finish (GitHub's Mac machines can take longer to become free)."
-  fi
+  [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass; see the Actions run):$missing"; }
+  for mac in arm64 x64; do
+    if ! ls release/*"macOS-$mac"* >/dev/null 2>&1; then
+      [ "$mac" = arm64 ] && what="Apple silicon" || what="Intel"
+      echo; echo "macOS ($what): added to this page when its build finishes. GitHub's Mac machines can take a while to become free; if none is free, it comes with the next build."
+    fi
+  done
+  echo
+  echo "### Is it safe? How to check your download"
+  echo
+  echo "- **Virus scan:** $(cat scan-result.md)"
+  echo "- **Proof of origin:** every file carries a signed GitHub *build provenance attestation*: proof that it was built by this repository's public build from commit \`${GITHUB_SHA::7}\`, not changed afterwards. Check it with the [GitHub CLI](https://cli.github.com): \`gh attestation verify FILE --repo ${GITHUB_REPOSITORY}\`, or see the [attestations page](https://github.com/${GITHUB_REPOSITORY}/attestations)."
+  echo "- **Checksums:** compare a file's SHA-256 with \`CHECKSUMS.txt\` (Windows: \`Get-FileHash FILE\`; macOS/Linux: \`shasum -a 256 FILE\`)."
+  echo "- **Why Windows or macOS may still warn:** the installers are not yet signed with a paid publisher certificate, so Windows SmartScreen says *\"Windows protected your PC\"* (choose **More info → Run anyway**) and macOS says it can't check the developer (right-click the app → **Open**). That warning is about the missing publisher signature, not about anything found in the file. No software can promise to be completely secure; the release notes list the known limits."
   echo
   cat X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
 } > release-body.md

@@ -36,7 +36,7 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - id: v
         run: echo "version=$(grep -oP 'APP_VERSION = "\K[^"]+' core/src/main/kotlin/xo/core/Model.kt)" >> "$GITHUB_OUTPUT"
 
@@ -48,15 +48,15 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       # Pairing, encryption, passwords, permissions, history, file transfer, clipboard, remote
       # control and screen streaming between real nodes over loopback: no internet involved.
       - run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: test-reports-${{ matrix.os }}
@@ -69,12 +69,12 @@ jobs:
     name: Tests (macOS)
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: test-reports-macos
@@ -94,10 +94,10 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: '${{ matrix.jdk }}', java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build MSI and EXE
         shell: pwsh
         run: |
@@ -132,9 +132,9 @@ jobs:
           Copy-Item (Get-ChildItem desktop/build/compose/binaries/main/msi/*.msi).FullName "dist/X-Omnicron-v$env:VERSION-Windows-${{ matrix.arch }}.msi"
           Copy-Item (Get-ChildItem desktop/build/compose/binaries/main/exe/*.exe).FullName "dist/X-Omnicron-v$env:VERSION-Windows-${{ matrix.arch }}.exe"
           Get-ChildItem dist | ForEach-Object { "$((Get-AuthenticodeSignature $_.FullName).Status)  $($_.Name)" } | Tee-Object logs/signature.log
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: 'installer-windows-${{ matrix.arch }}', path: dist/, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with: { name: 'logs-windows-${{ matrix.arch }}', path: logs/, if-no-files-found: ignore }
 
@@ -151,10 +151,10 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Packaging tools
         run: sudo apt-get update -q && sudo apt-get install -y -q rpm fakeroot dpkg-dev xvfb xauth
       - name: Build DEB, RPM and the portable app
@@ -178,29 +178,25 @@ jobs:
           cp desktop/build/compose/binaries/main/deb/*.deb "dist/X-Omnicron-v$VERSION-Ubuntu-Debian-${{ matrix.arch }}.deb"
           cp desktop/build/compose/binaries/main/rpm/*.rpm "dist/X-Omnicron-v$VERSION-Fedora-${{ matrix.arch }}.rpm"
           ls -l dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: 'installer-linux-${{ matrix.arch }}', path: dist/, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with: { name: 'logs-linux-${{ matrix.arch }}', path: logs/, if-no-files-found: ignore }
 
-  macos:
-    name: macOS ${{ matrix.arch }}
+  # Two separate jobs, not a matrix, so the Intel package doesn't wait for a free Apple-silicon
+  # Mac (GitHub's are often busy). Each is added to the release on its own when it's ready.
+  macos-intel:
+    name: macOS x64
     needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-15, binarch: arm64 }
-          - { arch: x64, runner: macos-15-intel, binarch: x86_64 }
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Signing certificate (when provided)
         env:
           P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
@@ -230,16 +226,67 @@ jobs:
           bash ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
           test "${PIPESTATUS[0]}" = 0
       - name: Mount, launch and remove
-        run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg ${{ matrix.binarch }} 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
+        run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg x86_64 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
       - name: Name the disk image
         run: |
           mkdir -p dist
-          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v$VERSION-macOS-${{ matrix.arch }}.dmg"
-      - uses: actions/upload-artifact@v4
-        with: { name: 'installer-macos-${{ matrix.arch }}', path: dist/, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v$VERSION-macOS-x64.dmg"
+      - uses: actions/upload-artifact@v6
+        with: { name: 'installer-macos-x64', path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: 'logs-macos-${{ matrix.arch }}', path: logs/, if-no-files-found: ignore }
+        with: { name: 'logs-macos-x64', path: logs/, if-no-files-found: ignore }
+
+  macos-arm:
+    name: macOS arm64
+    needs: version
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Signing certificate (when provided)
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          mkdir -p logs
+          if [ -z "$P12" ]; then echo "Not signed or notarised: no MACOS_CERT_P12_BASE64 secret." | tee logs/signing.log; exit 0; fi
+          kc="$RUNNER_TEMP/build.keychain"; kcpw="$(uuidgen)"
+          security create-keychain -p "$kcpw" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kcpw" "$kc"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kcpw" "$kc"
+          security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+      - name: Build DMG
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_CERT_P12_BASE64 != '' && secrets.MACOS_SIGNING_IDENTITY || '' }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p logs
+          tasks=":desktop:packageDmg"
+          if [ -n "$MACOS_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ]; then tasks="$tasks :desktop:notarizeDmg"; fi
+          bash ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
+          test "${PIPESTATUS[0]}" = 0
+      - name: Mount, launch and remove
+        run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg arm64 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
+      - name: Name the disk image
+        run: |
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v$VERSION-macOS-arm64.dmg"
+      - uses: actions/upload-artifact@v6
+        with: { name: 'installer-macos-arm64', path: dist/, if-no-files-found: error }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with: { name: 'logs-macos-arm64', path: logs/, if-no-files-found: ignore }
 
   android:
     name: Android
@@ -248,10 +295,10 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Release keystore (when provided)
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -287,9 +334,9 @@ jobs:
           "$bt/aapt2" dump badging "$apk" | sed -n 1p | tee logs/badging.log
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee logs/apksigner.log
           cp "$apk" "dist/X-Omnicron-v$VERSION-$name.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with: { name: installer-android, path: dist/, if-no-files-found: error }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with: { name: logs-android, path: logs/, if-no-files-found: ignore }
 
@@ -297,7 +344,7 @@ jobs:
     name: iOS and iPadOS
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Detect an Apple mobile app
         run: |
           if ls -d */*.xcodeproj ios 2>/dev/null | grep -q .; then
@@ -308,7 +355,7 @@ jobs:
 
   publish:
     name: Publish downloads
-    # Doesn't wait for macOS: the "Add macOS downloads" job below adds those when they're ready.
+    # Doesn't wait for macOS: the "Add macOS" jobs below add those when they're ready.
     needs: [version, tests, windows, linux, android]
     # Only from the main branch, and only when the tests passed. Packages from platforms that
     # passed are published even if another platform failed; the text lists what's missing.
@@ -318,46 +365,92 @@ jobs:
       && needs.tests.result == 'success' && needs.version.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write       # create the release
+      id-token: write       # sign the provenance attestation (Sigstore)
+      attestations: write   # store it with the repository
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: v${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
         with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
-      # macOS jobs may still be running: publish only what is finished now.
-      - run: rm -f artifacts/*macOS*
+      - name: Collect, scan for malware, checksum
+        run: bash tools/ci/publish-release.sh prepare --without-macos
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@v3
+        with: { subject-path: 'release/X-Omnicron-*' }
       - name: Publish on the Releases page
         run: bash tools/ci/publish-release.sh create
 
-  publish-macos:
-    name: Add macOS downloads
-    needs: [version, tests-macos, macos, publish]
+  publish-macos-intel:
+    name: Add macOS (Intel)
+    needs: [version, tests-macos, macos-intel, publish]
     if: >-
       always() && needs.publish.result == 'success' && needs.tests-macos.result == 'success'
+      && needs.macos-intel.result == 'success'
+    # One release update at a time.
+    concurrency: { group: 'release-update-${{ github.run_id }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: v${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       # Everything that passed in this run, so the page and CHECKSUMS.txt list all of it.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
+      - name: Collect, scan for malware, checksum
+        run: bash tools/ci/publish-release.sh prepare
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@v3
+        with: { subject-path: 'release/*macOS*' }
+      - name: Add to the release
+        run: bash tools/ci/publish-release.sh update
+
+  publish-macos-arm:
+    name: Add macOS (Apple silicon)
+    needs: [version, tests-macos, macos-arm, publish]
+    if: >-
+      always() && needs.publish.result == 'success' && needs.tests-macos.result == 'success'
+      && needs.macos-arm.result == 'success'
+    # One release update at a time.
+    concurrency: { group: 'release-update-${{ github.run_id }}', cancel-in-progress: false }
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+      # Everything that passed in this run, so the page and CHECKSUMS.txt list all of it.
+      - uses: actions/download-artifact@v7
+        with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
+      - name: Collect, scan for malware, checksum
+        run: bash tools/ci/publish-release.sh prepare
+      - name: Sign the build provenance
+        uses: actions/attest-build-provenance@v3
+        with: { subject-path: 'release/*macOS*' }
       - name: Add to the release
         run: bash tools/ci/publish-release.sh update
 
   summary:
     name: Summary
     if: always()
-    needs: [tests, tests-macos, windows, linux, macos, android, apple-mobile, publish, publish-macos]
+    needs: [tests, tests-macos, windows, linux, macos-intel, macos-arm, android, apple-mobile, publish, publish-macos-intel, publish-macos-arm]
     runs-on: ubuntu-latest
     steps:
       - name: Results by platform
@@ -371,5 +464,5 @@ jobs:
             echo "| --- | --- |"
             echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
             echo
-            echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed and started are published."
+            echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed, started and passed the malware scan are published."
           } >> "$GITHUB_STEP_SUMMARY"

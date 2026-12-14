@@ -35,10 +35,24 @@ How to check:
 
 ### Check the download (optional)
 
-Each release has `CHECKSUMS.txt`. Compare the SHA-256 of your file with the line for it:
-- Windows (PowerShell): `Get-FileHash .\X-Omnicron-…exe`
-- macOS: `shasum -a 256 X-Omnicron-…dmg`
-- Linux: `sha256sum X-Omnicron-…`
+Before anything is published, every package is scanned for malware (ClamAV, with current
+signatures), and GitHub signs a *build provenance attestation*: proof that the file was built by
+this project's public build, from the published source code, and not changed afterwards. The
+release page shows the scan result.
+
+**With apps (no commands):**
+1. Open the release page and find `CHECKSUMS.txt`: it lists one long code (SHA-256) per file.
+2. Get your file's code. Windows: with the free 7-Zip installed, right-click the file → **7-Zip →
+   CRC SHA → SHA-256**. macOS and Linux: use the command below.
+3. The code for your file must match its line in `CHECKSUMS.txt` exactly.
+4. Optional: upload the file to https://www.virustotal.com to have it checked by many antivirus
+   programs at once.
+
+**With commands:**
+- Checksum, Windows (PowerShell): `Get-FileHash .\X-Omnicron-…exe` · macOS: `shasum -a 256 X-Omnicron-…dmg` · Linux: `sha256sum X-Omnicron-…`
+- Proof of origin (needs the [GitHub CLI](https://cli.github.com)):
+  `gh attestation verify X-Omnicron-…exe --repo dev-shinigami-2026/X-Omnicron`
+  It must report that the file was built by `.github/workflows/build.yml` of this repository.
 
 ## 2. Install
 

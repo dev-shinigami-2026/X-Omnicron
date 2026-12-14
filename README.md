@@ -30,6 +30,13 @@ package is only published after it was installed and started on a clean machine 
 The current downloads are **test builds (pre-release)**: not every system has been tried by a person
 yet. iOS and iPadOS are not available (there is no iOS app yet).
 
+**Checked before publishing:** every file is scanned for malware, and GitHub signs a proof that it
+was built from this repository's code (a *build provenance attestation*); the release page shows
+both, and [INSTALLATION.md](X-Omnicron-Distribution/Documentation/INSTALLATION.md#check-the-download-optional)
+explains how to check a download yourself. The installers are not yet signed with a paid publisher
+certificate, so Windows may show "Windows protected your PC" (**More info → Run anyway**) and
+macOS may ask you to right-click → **Open** the first time.
+
 ## What it does
 
 - **Finds your devices by itself** on the same network or over a USB cable. No IP addresses to type.
