@@ -92,11 +92,11 @@ files=(release/X-Omnicron-*)
   wanted="Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage"
   missing=""
   for want in $wanted; do
-    ls release/*"$want"* >/dev/null 2>&1 || missing="$missing $want"
+    compgen -G "release/*$want*" >/dev/null || missing="$missing $want"
   done
   [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass; see the Actions run):$missing"; }
   for mac in arm64 x64; do
-    if ! ls release/*"macOS-$mac"* >/dev/null 2>&1; then
+    if ! compgen -G "release/*macOS-$mac*" >/dev/null; then
       [ "$mac" = arm64 ] && what="Apple silicon" || what="Intel"
       echo; echo "macOS ($what): added to this page when its build finishes. GitHub's Mac machines can take a while to become free; if none is free, it comes with the next build."
     fi
