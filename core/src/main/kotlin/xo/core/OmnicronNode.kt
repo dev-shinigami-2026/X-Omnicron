@@ -895,6 +895,12 @@ class OmnicronNode(
         private val closed = AtomicBoolean(false)
 
         @Volatile var state = DeviceStatus.CONNECTING
+        /**
+         * Feature messages that arrive while this side is still finishing pairing: the other device
+         * becomes connected a moment earlier and announces its features at once. They are handed to
+         * the services once this side is connected too, and dropped if it never is.
+         */
+        private val early = ArrayList<Pair<PeerService, JsonObject>>()
         @Volatile var peerName: String = ch.peerName
         @Volatile var peerOs: String = ch.peerOs
         @Volatile var localTrusted = trust.isTrusted(peerId, peerKeyB64)
@@ -1139,8 +1145,12 @@ class OmnicronNode(
                     val service = services.firstOrNull { type.startsWith(it.controlPrefix) }
                     when {
                         service == null -> Unit // Unknown message from a newer version: ignore.
-                        state != DeviceStatus.CONNECTED ->
-                            log("Ignored \"$type\" from $peerName: not a paired, connected device")
+                        // Checked and queued under one lock, so none is left behind by becomeConnected.
+                        synchronized(early) {
+                            if (state == DeviceStatus.CONNECTED) false
+                            else if (early.size < MAX_EARLY_MESSAGES) { early += service to m; true }
+                            else { log("Ignored \"$type\" from $peerName: not a paired, connected device"); true }
+                        } -> Unit
                         else -> runCatching { service.onControl(linkFor(service), type, m) }
                             .onFailure { log("Service ${service.controlPrefix} error on \"$type\": $it") }
                     }
@@ -1293,6 +1303,12 @@ class OmnicronNode(
             for (s in services) {
                 runCatching { s.onConnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on connect: $it") }
             }
+            val waiting = synchronized(early) { early.toList().also { early.clear() } }
+            for ((service, m) in waiting) {
+                val type = m["t"]?.jsonPrimitive?.contentOrNull ?: continue
+                runCatching { service.onControl(linkFor(service), type, m) }
+                    .onFailure { log("Service ${service.controlPrefix} error on \"$type\": $it") }
+            }
         }
 
         fun tick(now: Long) {
@@ -1354,6 +1370,8 @@ class OmnicronNode(
     }
 
     companion object {
+        /** Feature messages held per connection while pairing finishes; more are ignored. */
+        private const val MAX_EARLY_MESSAGES = 64
         const val MSG_CONTROL: Byte = 1
         const val MSG_DATA: Byte = 2
     }

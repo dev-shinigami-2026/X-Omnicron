@@ -8,11 +8,18 @@ kind="$1"; file="$(realpath "$2")"
 data="$(mktemp -d)"
 sudo_() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 
+# Build servers have no desktop, so the menu folders a desktop system has are missing and the
+# package's "add to the applications menu" step (xdg-desktop-menu) would fail. Create them, as on
+# a desktop install.
+sudo_ mkdir -p /etc/xdg/menus /usr/share/applications /usr/share/desktop-directories
+install_log="$data.install.log"
+show_install_log() { echo "Install failed. Installer output:"; tail -n 80 "$install_log"; exit 1; }
+
 case "$kind" in
   deb)
-    sudo_ apt-get install -y "$file" xvfb xauth iproute2 >/dev/null ;;
+    sudo_ apt-get install -y "$file" xvfb xauth iproute2 > "$install_log" 2>&1 || show_install_log ;;
   rpm)
-    dnf install -y "$file" xorg-x11-server-Xvfb xorg-x11-xauth iproute which procps-ng >/dev/null ;;
+    dnf install -y "$file" xorg-x11-server-Xvfb xorg-x11-xauth iproute which procps-ng xdg-utils > "$install_log" 2>&1 || show_install_log ;;
   appimage)
     chmod +x "$file"
     # CI machines have no FUSE: run the AppImage's contents directly (users just double-click it).

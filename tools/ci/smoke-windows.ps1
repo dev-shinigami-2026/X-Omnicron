@@ -47,10 +47,14 @@ Write-Host 'Uninstalling'
 if ($isMsi) {
     $p = Start-Process msiexec -ArgumentList "/x `"$Installer`" /qn /norestart" -Wait -PassThru
 } else {
-    $product = Get-ChildItem HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall |
-        Get-ItemProperty | Where-Object { $_.DisplayName -eq 'X Omnicron' } | Select-Object -First 1
-    if (-not $product) { throw 'Uninstall entry not found' }
-    $p = Start-Process msiexec -ArgumentList "/x $($product.PSChildName) /qn /norestart" -Wait -PassThru
+    # Ask Windows Installer for the product (per-user and per-machine installs alike); a per-user
+    # install may have no Uninstall registry key at all on a clean machine.
+    $wi = New-Object -ComObject WindowsInstaller.Installer
+    $code = @($wi.ProductsEx('', '', 7)) | Where-Object { $_.InstallProperty('ProductName') -eq 'X Omnicron' } |
+        ForEach-Object { $_.ProductCode() } | Select-Object -First 1
+    if (-not $code) { throw 'X Omnicron is not registered with Windows Installer' }
+    Write-Host "Product code: $code"
+    $p = Start-Process msiexec -ArgumentList "/x $code /qn /norestart" -Wait -PassThru
 }
 if ($p.ExitCode -ne 0) { throw "Uninstall failed with exit code $($p.ExitCode)" }
 if (Find-App) { throw 'Files are still there after uninstalling' }

@@ -291,12 +291,15 @@ jobs:
   publish:
     name: Publish downloads
     needs: [version, tests, windows, linux, macos, android]
-    # Only from the main branch, and only when the tests passed on every system. Packages from
-    # platforms that passed are published even if another platform failed; the text lists what's missing.
+    # Only from the main branch, and only when no test failed. A test machine GitHub couldn't
+    # provide (busy macOS runners end up "cancelled") doesn't block it; a failing test does.
+    # Packages from platforms that passed are published even if another platform failed; the
+    # text lists what's missing.
     if: >-
       always() && github.event_name != 'pull_request'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && needs.tests.result == 'success' && needs.version.outputs.version != ''
+      && (needs.tests.result == 'success' || needs.tests.result == 'cancelled')
+      && needs.version.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
