@@ -11,7 +11,7 @@ Download from the **Releases** page of this repository (right side of the reposi
 | A Windows 10 or 11 PC (most PCs) | `X-Omnicron-vX.Y.Z-Windows-x64.exe` |
 | A Windows PC managed by IT | `X-Omnicron-vX.Y.Z-Windows-x64.msi` |
 | A Windows 11 PC with a Snapdragon (ARM) processor | `X-Omnicron-vX.Y.Z-Windows-arm64.exe` |
-| An Android phone or tablet | `X-Omnicron-vX.Y.Z-Android.apk` |
+| An Android phone or tablet | `X-Omnicron-vX.Y.Z-Android.apk` (or `…-Android-test.apk` in test builds) |
 | Ubuntu, Debian, Linux Mint, Pop!_OS | `X-Omnicron-vX.Y.Z-Ubuntu-Debian-x64.deb` |
 | Fedora, RHEL, Rocky, AlmaLinux, openSUSE | `X-Omnicron-vX.Y.Z-Fedora-x64.rpm` |
 | Any other Linux, or an older Ubuntu/Debian | `X-Omnicron-vX.Y.Z-Linux-x64.AppImage` |
@@ -113,7 +113,7 @@ No internet connection is needed for any of this, including discovery, pairing, 
 
 Install the newer version over the old one. Paired devices, permissions, history and settings are kept.
 - **Windows:** run the new installer; it replaces the installed version.
-- **Android:** install the new APK over the old one. It must be signed with the same key; if Android reports a conflict, the old app came from a different build and must be uninstalled first (this removes its pairings).
+- **Android:** install the new APK over the old one. It must be signed with the same key; if Android reports a conflict, the old app came from a different build and must be uninstalled first (this removes its pairings). Test builds (`…-Android-test.apk`) each use a different temporary key, so always uninstall the old test build first.
 - **Linux:** install the new `.deb`/`.rpm` the same way; for the AppImage, replace the file.
 - **macOS:** drag the new app to Applications and choose Replace.
 

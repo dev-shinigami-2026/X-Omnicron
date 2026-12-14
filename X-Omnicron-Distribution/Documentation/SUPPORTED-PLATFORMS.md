@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | Windows 10/11 x64 | `.exe`, `.msi` | GitHub Actions (`windows-latest`); also locally | **Real hardware:** with a Windows 11 laptop and an Android 15 phone: discovery, pairing, transfers, clipboard, mirroring, second monitor, remote control and the USB cable, over the laptop's own hotspot. The connection password and fully disconnected (no-internet) operation are covered by the automated tests, not yet on real hardware. CI: install, launch, uninstall. |
 | Windows 11 ARM64 | `.exe`, `.msi` | GitHub Actions (`windows-11-arm`) | **Preview.** CI: install, launch, uninstall. Not tested with other devices. |
-| Android 8.0+ | `.apk` (all ABIs in one file) | GitHub Actions; also locally | **Real hardware:** vivo V2312, Android 15. The public APK is published only when signed with the release key. |
+| Android 8.0+ | `.apk` (all ABIs in one file) | GitHub Actions; also locally | **Real hardware:** vivo V2312, Android 15. Without the project's release key, releases contain a test APK signed with a temporary key (`…-Android-test.apk`). |
 | Ubuntu/Debian x64 and ARM64 | `.deb` | GitHub Actions (Ubuntu 24.04) | **Preview.** CI: install, launch on a virtual display, remove. Not tested with other devices. |
 | Fedora/RHEL x64 and ARM64 | `.rpm` | GitHub Actions (built on Ubuntu, tested in a Fedora container) | **Preview.** CI: install, launch on a virtual display, remove. |
 | Linux x64 and ARM64 | `.AppImage` | GitHub Actions | **Preview.** CI: launch on a virtual display. |

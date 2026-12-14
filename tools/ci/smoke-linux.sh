@@ -44,7 +44,7 @@ sleep 10
 kill -0 "$pid" 2>/dev/null || { echo "The app exited shortly after starting:"; cat "$data.log"; exit 1; }
 [ -n "$(ls -A "$data")" ] || { echo "No device identity created"; exit 1; }
 echo "Running and listening on 47821."
-cat "$data.log" | head -n 20
+head -n 20 "$data.log"
 pkill -f "data-dir=$data" || true
 sleep 2
 

@@ -66,6 +66,13 @@ compose.desktop {
                 iconFile.set(project.file("icons/icon.png"))
             }
             macOS {
+                // macOS bundle versions must start at 1 (jpackage refuses "0.x.y"). A 0.y.z release is
+                // given the bundle version 1.0.<y*100+z>; the app itself still shows its real version.
+                val macVersion = appVersion.split(".").map(String::toInt).let { (a, b, c) ->
+                    if (a > 0) appVersion else "1.0.${b * 100 + c}"
+                }
+                packageVersion = macVersion
+                dmgPackageVersion = macVersion
                 bundleID = "com.xomnicron.desktop"
                 dockName = "X Omnicron"
                 appCategory = "public.app-category.utilities"

@@ -1,6 +1,12 @@
 # Builds X Omnicron for every platform it supports, installs and starts each package on a real
-# machine of that platform, and uploads only the packages that passed as Actions artifacts.
-# Each platform is its own job, so one failing never hides the others' results.
+# machine of that platform, and keeps only the packages that passed. Each platform is its own job,
+# so one failing never hides the others' results.
+#
+# On every push to the main branch, once the tests pass, the packages that passed are published
+# on the repository's Releases page as a pre-release named after APP_VERSION (Model.kt), e.g.
+# v0.2.0. A later push with the same version replaces that pre-release. If you turn a release into
+# a full release on GitHub, it is never touched again: raise APP_VERSION for the next one.
+# Nothing has to be set up on GitHub for this.
 #
 # Optional secrets (a step is skipped, and the package marked unsigned, when they are missing):
 #   Android:  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
@@ -12,12 +18,10 @@ name: Build
 on:
   push:
     branches: [main, master]
+    # A change to documentation alone doesn't rebuild and re-publish everything.
+    paths-ignore: ['**.md', 'docs/**']
   pull_request:
   workflow_dispatch:
-  workflow_call:
-    outputs:
-      version:
-        value: ${{ jobs.version.outputs.version }}
 
 permissions:
   contents: read
@@ -50,7 +54,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Pairing, encryption, passwords, permissions, history, file transfer, clipboard, remote
       # control and screen streaming between real nodes over loopback: no internet involved.
-      - run: ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
+      - run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
         shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
@@ -138,7 +142,7 @@ jobs:
       - name: Build DEB, RPM and the portable app
         run: |
           mkdir -p logs
-          ./gradlew -Pxo.skipAndroid=true :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable --console=plain 2>&1 | tee logs/build.log
+          bash ./gradlew -Pxo.skipAndroid=true :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable --console=plain 2>&1 | tee logs/build.log
           test "${PIPESTATUS[0]}" = 0
       - name: Build AppImage
         run: bash tools/ci/make-appimage.sh "dist/X-Omnicron-v$VERSION-Linux-${{ matrix.arch }}.AppImage" 2>&1 | tee logs/appimage.log; test "${PIPESTATUS[0]}" = 0
@@ -205,7 +209,7 @@ jobs:
           mkdir -p logs
           tasks=":desktop:packageDmg"
           if [ -n "$MACOS_SIGNING_IDENTITY" ] && [ -n "$APPLE_ID" ]; then tasks="$tasks :desktop:notarizeDmg"; fi
-          ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
+          bash ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
           test "${PIPESTATUS[0]}" = 0
       - name: Mount, launch and remove
         run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg ${{ matrix.binarch }} 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
@@ -235,31 +239,36 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           mkdir -p logs
-          if [ -z "$KEYSTORE" ]; then echo "No ANDROID_KEYSTORE_BASE64 secret: the release APK stays unsigned and is not published." | tee logs/signing.log; exit 0; fi
+          if [ -z "$KEYSTORE" ]; then echo "No ANDROID_KEYSTORE_BASE64 secret: building a test APK with a temporary key." | tee logs/signing.log; exit 0; fi
           echo "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/release.jks"
           echo "XO_ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-      - name: Build release APK
+      # With your own key (the secrets above): the release APK, which later versions update in place.
+      # Without it: a test APK signed with a temporary key made on the build machine, so anyone can
+      # still install it; a newer test APK then needs the old app uninstalled first.
+      - name: Build the APK
         env:
           XO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           XO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           XO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew :android:assembleRelease --console=plain 2>&1 | tee logs/build.log
+          if [ -n "${XO_ANDROID_KEYSTORE:-}" ]; then task=:android:assembleRelease; else task=:android:assembleDebug; fi
+          bash ./gradlew $task --console=plain 2>&1 | tee logs/build.log
           test "${PIPESTATUS[0]}" = 0
           rm -f "$RUNNER_TEMP/release.jks"
       - name: Verify the signature
         run: |
           mkdir -p dist
           bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)"
-          apk=$(ls android/build/outputs/apk/release/*.apk)
-          "$bt/aapt2" dump badging "$apk" | head -n1 | tee logs/badging.log
-          if [[ "$apk" == *unsigned* ]]; then
-            cp "$apk" "dist/X-Omnicron-v$VERSION-Android-UNSIGNED.apk"
-            echo "::warning::Android APK is unsigned (no keystore secret). It is kept for testing only."
+          if [ -n "${XO_ANDROID_KEYSTORE:-}" ]; then
+            apk=$(ls android/build/outputs/apk/release/*.apk); name="Android"
           else
-            "$bt/apksigner" verify --verbose --print-certs "$apk" | tee logs/apksigner.log
-            cp "$apk" "dist/X-Omnicron-v$VERSION-Android.apk"
+            apk=$(ls android/build/outputs/apk/debug/*.apk); name="Android-test"
+            echo "::notice::No ANDROID_KEYSTORE_BASE64 secret: publishing a test APK signed with a temporary key."
           fi
+          [[ "$apk" != *unsigned* ]] || { echo "::error::$apk is not signed"; exit 1; }
+          "$bt/aapt2" dump badging "$apk" | sed -n 1p | tee logs/badging.log
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee logs/apksigner.log
+          cp "$apk" "dist/X-Omnicron-v$VERSION-$name.apk"
       - uses: actions/upload-artifact@v4
         with: { name: installer-android, path: dist/, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
@@ -279,10 +288,112 @@ jobs:
             echo "iOS / iPadOS: not built. This repository has no iOS app (no Xcode project); see X-Omnicron-Distribution/iOS/Distribution-Information." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  publish:
+    name: Publish downloads
+    needs: [version, tests, windows, linux, macos, android]
+    # Only from the main branch, and only when the tests passed on every system. Packages from
+    # platforms that passed are published even if another platform failed; the text lists what's missing.
+    if: >-
+      always() && github.event_name != 'pull_request'
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+      && needs.tests.result == 'success' && needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
+      - name: Collect, check and checksum
+        run: |
+          mkdir -p release
+          shopt -s nullglob
+          for f in artifacts/*; do
+            case "$f" in
+              *UNSIGNED*) echo "Skipping $f: not signed." ;;
+              *) cp "$f" release/ ;;
+            esac
+          done
+          ls release/* >/dev/null 2>&1 || { echo "::error::No package passed its tests"; exit 1; }
+          # Nothing empty or truncated is published.
+          for f in release/*; do
+            size=$(stat -c %s "$f")
+            [ "$size" -gt 1000000 ] || { echo "::error::$f is only $size bytes"; exit 1; }
+          done
+          (cd release && sha256sum * > CHECKSUMS.txt)
+          cat release/CHECKSUMS.txt
+      - name: Release text
+        run: |
+          {
+            echo "**X Omnicron v$VERSION** · test build of commit ${GITHUB_SHA::7} · $(date -u +%Y-%m-%d)"
+            echo
+            echo "One Ecosystem. All Your Devices. Zero Internet Dependency. Everything runs between your own devices over Wi-Fi, a hotspot or a USB cable; no account, no cloud."
+            echo
+            echo "> **Pre-release.** Each desktop package below was installed and started automatically on a clean machine of that system, where it ran and accepted connections; packages that failed this are left out. They have not all been tried by a person yet. The Android app was built but not started on a phone by the build."
+            echo
+            echo "### Downloads"
+            echo
+            echo "| Your system | File | Size |"
+            echo "| --- | --- | --- |"
+            for f in release/X-Omnicron-*; do
+              n=$(basename "$f")
+              case "$n" in
+                *Windows-x64.exe) os="**Windows 10/11** (most PCs): start here" ;;
+                *Windows-x64.msi) os="Windows 10/11, MSI for IT deployment" ;;
+                *Windows-arm64.exe) os="Windows 11 on ARM (Snapdragon PCs)" ;;
+                *Windows-arm64.msi) os="Windows 11 on ARM, MSI" ;;
+                *Android.apk) os="**Android** 8.0 and newer" ;;
+                *Android-test.apk) os="**Android** 8.0 and newer (test key: uninstall an older test build first)" ;;
+                *Ubuntu-Debian-x64.deb) os="**Ubuntu / Debian / Mint** (Intel/AMD)" ;;
+                *Ubuntu-Debian-arm64.deb) os="Ubuntu / Debian (ARM64, e.g. Raspberry Pi 4/5)" ;;
+                *Fedora-x64.rpm) os="**Fedora / RHEL / openSUSE** (Intel/AMD)" ;;
+                *Fedora-arm64.rpm) os="Fedora / RHEL (ARM64)" ;;
+                *Linux-x64.AppImage) os="Any Linux (Intel/AMD), no install needed" ;;
+                *Linux-arm64.AppImage) os="Any Linux (ARM64), no install needed" ;;
+                *macOS-arm64.dmg) os="**Mac** with Apple silicon (M1 and later)" ;;
+                *macOS-x64.dmg) os="**Mac** with Intel processor" ;;
+                *) os="" ;;
+              esac
+              size=$(numfmt --to=iec-i --suffix=B "$(stat -c %s "$f")")
+              echo "| $os | [\`$n\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$n) | $size |"
+            done
+            echo
+            echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md). To check a download, compare its SHA-256 with \`CHECKSUMS.txt\`."
+            echo
+            echo "Not signed with a paid certificate: Windows may show \"Windows protected your PC\" (choose *More info → Run anyway*) and macOS may say the app can't be checked (right-click the app → *Open*)."
+            echo
+            echo "iOS and iPadOS: not available (there is no iOS app yet)."
+            missing=""
+            for want in Windows-x64.exe Windows-x64.msi Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage macOS-arm64.dmg macOS-x64.dmg; do
+              ls release/*"$want"* >/dev/null 2>&1 || missing="$missing $want"
+            done
+            [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass; see the Actions run):$missing"; }
+            echo
+            cat X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
+          } > release-body.md
+          cat release-body.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish on the Releases page
+        run: |
+          state=$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if (.isPrerelease or .isDraft) then "test" else "final" end' 2>/dev/null || echo none)
+          if [ "$state" = final ]; then
+            echo "::warning::$TAG is already a full release and is left as it is. Raise APP_VERSION in core/src/main/kotlin/xo/core/Model.kt to publish new downloads."
+            exit 0
+          fi
+          # Replace the previous test build of this version, tag included, so it points at this commit.
+          if [ "$state" = test ]; then gh release delete "$TAG" --cleanup-tag --yes; fi
+          gh release create "$TAG" release/* --target "$GITHUB_SHA" --prerelease \
+            --title "X Omnicron v$VERSION (test build)" --notes-file release-body.md
+          echo "Published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+
   summary:
     name: Summary
     if: always()
-    needs: [tests, windows, linux, macos, android, apple-mobile]
+    needs: [tests, windows, linux, macos, android, apple-mobile, publish]
     runs-on: ubuntu-latest
     steps:
       - name: Results by platform
@@ -296,5 +407,5 @@ jobs:
             echo "| --- | --- |"
             echo "$RESULTS" | jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"'
             echo
-            echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed and started are uploaded."
+            echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed and started are published."
           } >> "$GITHUB_STEP_SUMMARY"

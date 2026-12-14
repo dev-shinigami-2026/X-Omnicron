@@ -10,7 +10,7 @@ Works fully offline between your own devices: local Wi-Fi, a hotspot or a USB ca
 
 ## Security information
 
-- Release packages carry SHA-256 checksums (`CHECKSUMS.txt`). Signing: the Android APK is signed with the project's release key; Windows and macOS packages are code-signed and notarised only when the project's certificates are configured, otherwise the release text says they are unsigned.
+- Release packages carry SHA-256 checksums (`CHECKSUMS.txt`). Signing: the Android APK is signed with the project's release key when one is configured; otherwise it is a test APK signed with a temporary key (marked `Android-test`), and a newer test APK needs the old app uninstalled first. Windows and macOS packages are code-signed and notarised only when the project's certificates are configured; otherwise they are unsigned, and the release text says so.
 - No signing keys, passwords or certificates are stored in this repository.
 ## New in 0.2.0
 
@@ -59,4 +59,4 @@ The cable gave a slightly lower base latency and carried more data at its peak, 
 - Bluetooth and Wi-Fi Direct discovery are not implemented.
 - USB needs adb on the computer and USB debugging on the phone.
 - The connection password protects pairing; a stolen copy of the stored hash could be attacked offline like any password hash, so use a long one. No software can promise to be completely secure.
-- Showing a phone's notifications on the computer and browsing a device's files remotely are not available.
+- Browsing another device's files remotely is not available.
