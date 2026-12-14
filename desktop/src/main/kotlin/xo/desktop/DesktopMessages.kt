@@ -54,7 +54,8 @@ internal fun MessagesPage(ctx: AppCtx, devices: List<DeviceView>, selected: Stri
     val received by ctx.notifications.received.collectAsState()
     val ntPeers by ctx.notifications.peers.collectAsState()
     var tab by remember { mutableStateOf(0) }
-    val connected = devices.filter { it.status == DeviceStatus.CONNECTED && it.trusted }
+    // A web browser (web viewer) has no messages.
+    val connected = devices.filter { it.status == DeviceStatus.CONNECTED && it.trusted && !it.browser }
     val peer = connected.firstOrNull { it.id == selected } ?: connected.firstOrNull()
     val notificationCount = received.values.sumOf { it.size }
 

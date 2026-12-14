@@ -84,6 +84,8 @@ class RemoteControlService(
 ) : PeerService {
     override val channel = 3
     override val controlPrefix = "rc_"
+    /** The web viewer's touch and keyboard control this computer (as a controller only). */
+    override val supportsBrowser = true
 
     private val links = ConcurrentHashMap<String, PeerLink>()
     private val sender: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "xo-remote").apply { isDaemon = true } }

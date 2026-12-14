@@ -29,6 +29,8 @@ data class TrustedDevice(
     val details: DeviceDetails? = null,
     /** When the user last changed a permission. */
     val permissionsChangedAt: Long? = null,
+    /** A web browser using the web viewer (it connects here; this device never connects to it). */
+    val browser: Boolean = false,
 ) {
     /** The effective choice for [feature], with older lists ([permissions]) and defaults filled in. */
     fun accessOf(feature: String): xo.core.service.Access {

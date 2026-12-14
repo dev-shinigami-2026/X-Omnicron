@@ -34,6 +34,7 @@ import xo.core.identity.deviceId
 import xo.core.net.HandshakeException
 import xo.core.net.Net
 import xo.core.net.SecureChannel
+import xo.core.net.SessionTransport
 import xo.core.service.PeerLink
 import xo.core.service.PeerService
 import java.io.File
@@ -222,7 +223,7 @@ class OmnicronNode(
         }
         services += service
         // Devices already connected when the service is added.
-        sessions.values.filter { it.state == DeviceStatus.CONNECTED && !it.isClosed }
+        sessions.values.filter { it.state == DeviceStatus.CONNECTED && !it.isClosed && it.accepts(service) }
             .forEach { service.onConnected(it.linkFor(service)) }
     }
 
@@ -398,7 +399,7 @@ class OmnicronNode(
         refresh()
         for (f in xo.core.service.Feature.ALL) {
             val allowed = s.link.isAllowed(f)
-            services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), f, allowed) } }
+            s.services().forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), f, allowed) } }
         }
     }
 
@@ -415,7 +416,7 @@ class OmnicronNode(
             s.asked -= feature
             if (allow) s.grants += feature else s.denied += feature
             refresh()
-            if (!remember) services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allow) } }
+            if (!remember) s.services().forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allow) } }
         }
     }
 
@@ -512,7 +513,7 @@ class OmnicronNode(
         background {
             val s = sessions[deviceId]?.takeIf { !it.isClosed && it.state == DeviceStatus.CONNECTED } ?: return@background
             val allowed = s.link.isAllowed(feature)
-            services.forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allowed) } }
+            s.services().forEach { svc -> runCatching { svc.onPermissionChanged(s.linkFor(svc), feature, allowed) } }
         }
     }
 
@@ -605,7 +606,29 @@ class OmnicronNode(
         }
     }
 
-    private fun attach(ch: SecureChannel, host: String, inbound: Boolean) {
+    /**
+     * Takes over a browser connection to the web viewer (an opened WebSocket): runs the browser
+     * handshake, then treats it like any device. It pairs with the 6-digit code confirmed here,
+     * must know the connection password if one is set, and only reaches services made for
+     * browsers (see [PeerService.supportsBrowser]), each still blocked until the user allows it.
+     * Blocks the calling thread for the handshake only.
+     */
+    fun acceptBrowser(pipe: xo.core.web.MessagePipe, security: String) {
+        val remote = pipe.remoteAddress?.hostAddress ?: "?"
+        if (!running) {
+            pipe.close()
+            return
+        }
+        try {
+            val ch = xo.core.web.BrowserChannel.establish(pipe, id, settings.deviceName, os, security)
+            attach(ch, remote, inbound = true)
+        } catch (e: Throwable) {
+            log("Browser handshake from $remote failed: ${e.message}")
+            pipe.close()
+        }
+    }
+
+    private fun attach(ch: SessionTransport, host: String, inbound: Boolean) {
         val peerId = ch.peerId
         val session = Session(ch, host, inbound, initiatorId = if (inbound) peerId else id)
         var replaced: Session? = null
@@ -686,7 +709,7 @@ class OmnicronNode(
         lastProbe = now
         val live = sessions.values.filter { !it.isClosed && it.isLoopback }
         for (s in live) {
-            usbBeacons[s.peerId] = Beacon(s.peerId, s.peerName, s.peerOs, s.host, s.ch.socket.port, now)
+            usbBeacons[s.peerId] = Beacon(s.peerId, s.peerName, s.peerOs, s.host, s.ch.remotePort, now)
         }
         if (live.isNotEmpty() || !running) return
         if (!probing.compareAndSet(false, true)) return
@@ -719,6 +742,7 @@ class OmnicronNode(
 
     private fun autoReconnect(now: Long) {
         for (t in trust.all()) {
+            if (t.browser) continue // Browsers connect here; there is nothing to dial.
             val did = t.id
             val usb = usbBeacons[did]
             val open = sessions[did]?.takeIf { !it.isClosed }
@@ -819,6 +843,7 @@ class OmnicronNode(
             passwordVerified = s?.pwAccepted == true || s?.peerPwOk == true,
             sessionId = if (status == DeviceStatus.CONNECTED) s?.sessionId else null,
             pendingAccess = s?.asked?.toSet() ?: emptySet(),
+            browser = s?.browser ?: t?.browser ?: false,
         )
     }
 
@@ -882,14 +907,15 @@ class OmnicronNode(
     // ------------------------------------------------------------------ session
 
     private inner class Session(
-        val ch: SecureChannel,
+        val ch: SessionTransport,
         val host: String,
         val inbound: Boolean,
         val initiatorId: String,
     ) {
         val peerId = ch.peerId
         val createdAt = now()
-        val method: String = Net.methodFor(ch.socket.localAddress)
+        val browser = ch.isBrowser
+        val method: String = Net.methodFor(ch.localAddress).let { if (browser) "$it · web viewer" else it }
         val peerPort: Int = ch.peerPort
         private val peerKeyB64 = Crypto.b64(ch.peerPublicKey)
         private val closed = AtomicBoolean(false)
@@ -915,7 +941,13 @@ class OmnicronNode(
         /** Identifies this session in the connection history. */
         val sessionId: String = Crypto.random(6).joinToString("") { "%02x".format(it) }
         @Volatile var connectedAt: Long? = null
-        val isLoopback: Boolean = isLoopback(host)
+        /** Over the USB cable (adb tunnel). A browser on this computer is not a USB link. */
+        val isLoopback: Boolean = !browser && isLoopback(host)
+
+        /** The feature engines this session may reach: a browser only those made for it. */
+        fun services(): List<PeerService> = if (browser) services.filter { it.supportsBrowser } else services
+
+        fun accepts(service: PeerService) = !browser || service.supportsBrowser
         /** What the device shared about itself during this session. */
         @Volatile var details: DeviceDetails? = null
         @Volatile var suspended = false
@@ -1010,7 +1042,7 @@ class OmnicronNode(
         }
 
         fun start() {
-            ch.socket.soTimeout = config.linkTimeoutMs.toInt() + 5_000
+            ch.setReadTimeout(config.linkTimeoutMs.toInt() + 5_000)
             thread(name = "xo-session-${peerId.take(4)}", isDaemon = true) { readLoop() }
             sendControl("status") {
                 put("trusted", localTrusted)
@@ -1040,7 +1072,7 @@ class OmnicronNode(
                             // Data is only ever accepted from a paired, connected device.
                             if (state != DeviceStatus.CONNECTED || plain.size < 2) continue
                             val channel = plain[1].toInt() and 0xFF
-                            val service = services.firstOrNull { it.channel == channel } ?: continue
+                            val service = services().firstOrNull { it.channel == channel } ?: continue
                             // A failing feature must not take the whole connection down.
                             runCatching { service.onData(linkFor(service), plain.copyOfRange(2, plain.size)) }
                                 .onFailure { log("Service ${service.controlPrefix} data error: $it") }
@@ -1142,7 +1174,7 @@ class OmnicronNode(
                 }
                 else -> {
                     val type = m["t"]?.jsonPrimitive?.contentOrNull ?: return
-                    val service = services.firstOrNull { type.startsWith(it.controlPrefix) }
+                    val service = services().firstOrNull { type.startsWith(it.controlPrefix) }
                     when {
                         service == null -> Unit // Unknown message from a newer version: ignore.
                         // Checked and queued under one lock, so none is left behind by becomeConnected.
@@ -1214,6 +1246,7 @@ class OmnicronNode(
                         os = peerOs,
                         alias = prev?.alias,
                         pairedAt = now(),
+                        browser = browser,
                     ),
                 )
                 localTrusted = true
@@ -1277,7 +1310,7 @@ class OmnicronNode(
         private fun becomeConnected() {
             state = DeviceStatus.CONNECTED
             connectedAt = now()
-            log("Connected to $peerName ($peerId) at ${ch.socket.inetAddress?.hostAddress}")
+            log("Connected to $peerName ($peerId) at ${ch.remoteAddress?.hostAddress}")
             lastErrors.remove(peerId)
             // A loopback address (USB via adb reverse) only works through a temporary tunnel, and
             // for the device at the other end it would point back at itself: never remember it.
@@ -1300,7 +1333,7 @@ class OmnicronNode(
             )
             refresh()
             sendDetails()
-            for (s in services) {
+            for (s in services()) {
                 runCatching { s.onConnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on connect: $it") }
             }
             val waiting = synchronized(early) { early.toList().also { early.clear() } }
@@ -1361,7 +1394,7 @@ class OmnicronNode(
             }
             if (!silent && !wasConnected && state == DeviceStatus.PAIRING) lastErrors[peerId] = reason
             if (wasConnected) {
-                for (s in services) {
+                for (s in services()) {
                     runCatching { s.onDisconnected(linkFor(s)) }.onFailure { log("Service ${s.controlPrefix} failed on disconnect: $it") }
                 }
             }

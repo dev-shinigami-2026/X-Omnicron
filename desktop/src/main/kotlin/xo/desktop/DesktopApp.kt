@@ -105,6 +105,7 @@ internal class AppCtx(
     val usb: UsbBridge,
     val messages: MessageService,
     val notifications: NotificationService,
+    val web: DesktopWebViewer,
     val toast: (String) -> Unit,
     val go: (Page) -> Unit,
     val openDevice: (String) -> Unit,
@@ -131,6 +132,7 @@ fun DesktopApp(
     usb: UsbBridge,
     messages: MessageService,
     notifications: NotificationService,
+    web: DesktopWebViewer,
     /** Bring the window forward and open a conversation (null: just the Messages page). Set by the tray. */
     openRequest: kotlinx.coroutines.flow.Flow<String?> = kotlinx.coroutines.flow.emptyFlow(),
     /** A pop-up outside the window (the system tray), for when the window isn't in front. */
@@ -240,7 +242,7 @@ fun DesktopApp(
     }
 
     val ctx = AppCtx(
-        node, engine, receiveFolder, clipboard, remote, screen, settings, source, usb, messages, notifications, ::toast,
+        node, engine, receiveFolder, clipboard, remote, screen, settings, source, usb, messages, notifications, web, ::toast,
         go = { page = it }, openDevice = { selectedDevice = it; page = Page.DEVICES }, send = ::send, sendFiles = ::sendFiles,
         openMessages = { id -> if (id != null) messagesPeer = id; page = Page.MESSAGES },
     )

@@ -14,7 +14,7 @@
 | Linux x64 and ARM64 | `.AppImage` | GitHub Actions | **Preview.** CI: launch on a virtual display. |
 | macOS Apple silicon | `.dmg` (`.app` inside) | GitHub Actions (`macos-15`) | **Preview.** CI: bundle checks (name, icon, architecture, local-network text), launch, remove. Not tested with other devices. Unsigned unless Apple credentials are configured. |
 | macOS Intel | `.dmg` | GitHub Actions (`macos-15-intel`) | **Preview**, as above. |
-| iOS / iPadOS | — | — | **Not available.** There is no iOS app in this project. |
+| iOS / iPadOS | No app. iPad: **web viewer** in Safari, served by the computer app | — | **Not tested on a real iPad.** There is no iOS app. The web viewer (see below) is covered by automated tests (certificate, HTTPS, WebSocket, pairing, permissions) and its page was tried in a desktop Chromium browser against a test pattern. |
 
 CI also runs the core test suite on Linux, Windows and macOS. Those tests pair real X Omnicron nodes over loopback and check encryption, the connection password, permissions, history integrity, file transfer, clipboard, remote control and screen streaming.
 
@@ -32,11 +32,21 @@ CI also runs the core test suite on Linux, Windows and macOS. Those tests pair r
 | Phone as second monitor | Yes, with a virtual display driver | Views it | Not tested | Not tested |
 | Be controlled by a phone (mouse, keyboard) | Yes | No | X11 only | Needs Accessibility permission |
 | Control a computer from this device | — | Yes (touchpad, keyboard) | — | — |
+| Web viewer for a tablet's browser (preview, off by default) | Serves it | — (use the app) | Serves it (not tried with a tablet) | Serves it (not tried with a tablet) |
 | Security Center, history, exports | Yes | Yes (no export) | Yes | Yes |
 | Works without internet | Yes | Yes | Yes | Yes |
 
+## Web viewer (iPad and other browsers): preview
+
+With **Settings → Display and performance → Web viewer** turned on, the computer app serves a page that shows its screen in a tablet's browser, with touch as the mouse (tap, drag, hold for a right click, two fingers to scroll) and the on-screen keyboard for typing. It is meant for an iPad, which has no X Omnicron app.
+
+- **Security:** the page comes over HTTPS from a small certificate authority made on the computer. The tablet installs it once (on an iPad, a configuration profile); it can only vouch for private network addresses and `.local` names. Its key is stored encrypted on the computer. The browser pairs like any device (the same 6-digit code, the connection password if one is set), gets its own device key that can't be copied out of the browser, and can be paused, disconnected or removed. Only devices on private networks are served, and only pages from the computer itself can open the connection.
+- **What a browser can do:** see the screen, and use the mouse and keyboard if allowed. Each is a separate permission, blocked until allowed. Files, clipboard, messages and notifications stay in the apps.
+- **Not yet checked:** a real iPad (installing the profile, whether iPadOS enforces the certificate's name limits, Safari's decoding speed). Until then this is a preview; the Android app is the tested way to use a tablet.
+- Ports: 47824 (plain HTTP, only the setup page and the certificate) and 47823 (HTTPS, the viewer).
+
 ## Not supported
 
-- **iOS and iPadOS:** no app exists yet. Building one needs a separate client written for iOS, a Mac with Xcode, and an Apple Developer account for signing and App Store/TestFlight distribution.
+- **iOS and iPadOS apps:** no app exists. Building one needs a separate client written for iOS, a Mac with Xcode, and an Apple Developer account for signing and App Store/TestFlight distribution. An iPad can use the web viewer (above) instead.
 - **32-bit systems** (Windows x86, ARMv7 Linux): the bundled Java runtime and graphics library are 64-bit only. Android 32-bit ARM devices are supported by the APK.
 - **Bluetooth and Wi-Fi Direct** discovery are not implemented on any platform.

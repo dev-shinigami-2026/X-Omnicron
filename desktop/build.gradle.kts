@@ -22,6 +22,8 @@ dependencies {
     implementation("org.jmdns:jmdns:3.5.12")
     // Remote control: Windows SendInput (relative mouse, Unicode typing).
     implementation("net.java.dev.jna:jna-platform:5.15.0")
+    // QR code for opening the web viewer on a tablet (Apache-2.0, encoding only, no network).
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation(kotlin("test"))
 }
 

@@ -64,20 +64,27 @@ class SecureChannel private constructor(
     private val output: DataOutputStream,
     private val sendKey: SecretKeySpec,
     private val recvKey: SecretKeySpec,
-    val peerPublicKey: ByteArray,
-    val peerName: String,
-    val peerOs: String,
-    val peerPort: Int,
-    val pairingCode: String,
+    override val peerPublicKey: ByteArray,
+    override val peerName: String,
+    override val peerOs: String,
+    override val peerPort: Int,
+    override val pairingCode: String,
     val isInitiator: Boolean,
     /** The negotiated transport security, e.g. "TLS 1.3 · TLS_AES_256_GCM_SHA384". */
-    val security: String,
+    override val security: String,
     /** The other side only wanted to learn who is here (USB tunnel discovery); it will close at once. */
     val peerProbe: Boolean = false,
     /** A secret both sides derive from this connection's key exchange; binds password proofs to it. */
-    val binding: ByteArray = ByteArray(0),
-) {
-    val peerId: String = Crypto.deviceId(peerPublicKey)
+    override val binding: ByteArray = ByteArray(0),
+) : SessionTransport {
+    override val peerId: String = Crypto.deviceId(peerPublicKey)
+    override val localAddress: java.net.InetAddress? get() = socket.localAddress
+    override val remoteAddress: java.net.InetAddress? get() = socket.inetAddress
+    override val remotePort: Int get() = socket.port
+
+    override fun setReadTimeout(ms: Int) {
+        socket.soTimeout = ms
+    }
     private var sendCounter = 0L
     private var recvCounter = 0L
     // Fair: small, urgent messages (pointer moves, acks, input) queue in order between the chunks
@@ -85,7 +92,7 @@ class SecureChannel private constructor(
     private val sendLock = java.util.concurrent.locks.ReentrantLock(true)
 
     /** Thread-safe. */
-    fun send(plain: ByteArray) {
+    override fun send(plain: ByteArray) {
         sendGuard?.invoke()
         sendLock.lock()
         try {
@@ -97,7 +104,7 @@ class SecureChannel private constructor(
     }
 
     /** Must only be called from a single reader thread. */
-    fun receive(): ByteArray {
+    override fun receive(): ByteArray {
         val frame = Wire.read(input)
         return try {
             cipher(Cipher.DECRYPT_MODE, recvKey, recvCounter++).doFinal(frame)
@@ -106,7 +113,7 @@ class SecureChannel private constructor(
         }
     }
 
-    fun close() {
+    override fun close() {
         runCatching { socket.close() }
     }
 

@@ -53,8 +53,11 @@ import xo.core.service.Feature
 import java.text.SimpleDateFormat
 import java.util.Date
 
-internal fun deviceIcon(d: DeviceView): ImageVector =
-    if (d.os.contains("android", ignoreCase = true) || d.os.contains("ios", ignoreCase = true)) XoIcons.Phone else XoIcons.Laptop
+internal fun deviceIcon(d: DeviceView): ImageVector = when {
+    d.browser -> XoIcons.Globe
+    d.os.contains("android", ignoreCase = true) || d.os.contains("ios", ignoreCase = true) -> XoIcons.Phone
+    else -> XoIcons.Laptop
+}
 
 internal fun statusColor(d: DeviceView): Color = when (d.status) {
     DeviceStatus.CONNECTED -> if (d.suspended) Xo.Warn else Xo.Ok
@@ -88,7 +91,7 @@ internal fun dateTime(t: Long): String = dateTime.format(Date(t))
 internal fun CompactDeviceCard(d: DeviceView, ctx: AppCtx) {
     var hover by remember { mutableStateOf(false) }
     XoCard(
-        Modifier.fileDrop(d.status == DeviceStatus.CONNECTED, { hover = it }) { ctx.sendFiles(d, it) },
+        Modifier.fileDrop(d.status == DeviceStatus.CONNECTED && !d.browser, { hover = it }) { ctx.sendFiles(d, it) },
         padding = 18.dp, gap = 14.dp, highlight = if (hover) Xo.ActionText else null,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,17 +108,24 @@ internal fun CompactDeviceCard(d: DeviceView, ctx: AppCtx) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (d.status) {
-                DeviceStatus.CONNECTED -> {
+                // A browser (web viewer) only uses the screen, mouse and keyboard: nothing to send it.
+                DeviceStatus.CONNECTED -> if (d.browser) {
+                    Text("Web viewer: shows this screen in the browser", style = Xo.Caption, color = Xo.Subtle)
+                } else {
                     Button(onClick = { ctx.send(d, false) }, icon = XoIcons.Send) { Text("Send files") }
                     OutlinedButton(onClick = { ctx.send(d, true) }, icon = XoIcons.Folder) { Text("Folder") }
                 }
                 DeviceStatus.AVAILABLE -> Button(onClick = { ctx.node.connectToDevice(d.id) }, icon = XoIcons.Plus) { Text("Pair") }
-                DeviceStatus.DISCONNECTED -> OutlinedButton(onClick = { ctx.node.connectToDevice(d.id) }, enabled = d.canConnect, icon = XoIcons.Refresh) { Text("Reconnect") }
+                DeviceStatus.DISCONNECTED -> if (d.browser) {
+                    Text("Connects when the web viewer is opened on it", style = Xo.Caption, color = Xo.Subtle)
+                } else {
+                    OutlinedButton(onClick = { ctx.node.connectToDevice(d.id) }, enabled = d.canConnect, icon = XoIcons.Refresh) { Text("Reconnect") }
+                }
                 DeviceStatus.CONNECTING -> Row(verticalAlignment = Alignment.CenterVertically) { Spinner(); Spacer(Modifier.width(10.dp)); Text("Connecting…", style = Xo.Caption, color = Xo.Subtle) }
                 DeviceStatus.PAIRING -> Text("Confirm the pairing code in the open dialog.", style = Xo.Caption, color = Xo.Subtle)
             }
         }
-        if (d.status == DeviceStatus.CONNECTED) Text("Tip: drag files onto this card to send them.", style = Xo.Small, color = Xo.Faint)
+        if (d.status == DeviceStatus.CONNECTED && !d.browser) Text("Tip: drag files onto this card to send them.", style = Xo.Small, color = Xo.Faint)
     }
 }
 
@@ -237,7 +247,7 @@ private fun DeviceDetails(d: DeviceView, ctx: AppCtx, onFullHistory: () -> Unit)
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .fileDrop(d.status == DeviceStatus.CONNECTED, { dropHover = it }) { ctx.sendFiles(d, it) },
+            .fileDrop(d.status == DeviceStatus.CONNECTED && !d.browser, { dropHover = it }) { ctx.sendFiles(d, it) },
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Who it is, how it's doing, and what you can do.
@@ -265,15 +275,19 @@ private fun DeviceDetails(d: DeviceView, ctx: AppCtx, onFullHistory: () -> Unit)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (d.status) {
                     DeviceStatus.CONNECTED -> {
-                        Button(onClick = { ctx.send(d, false) }, icon = XoIcons.Send) { Text("Send files") }
-                        OutlinedButton(onClick = { ctx.send(d, true) }, icon = XoIcons.Folder) { Text("Send folder") }
-                        OutlinedButton(onClick = { ctx.openMessages(d.id) }, icon = XoIcons.Message) { Text("Message") }
+                        if (!d.browser) {
+                            Button(onClick = { ctx.send(d, false) }, icon = XoIcons.Send) { Text("Send files") }
+                            OutlinedButton(onClick = { ctx.send(d, true) }, icon = XoIcons.Folder) { Text("Send folder") }
+                            OutlinedButton(onClick = { ctx.openMessages(d.id) }, icon = XoIcons.Message) { Text("Message") }
+                        }
                         OutlinedButton(onClick = { ctx.node.suspendSession(d.id, !d.suspended) }, icon = if (d.suspended) XoIcons.Play else XoIcons.Pause) {
                             Text(if (d.suspended) "Resume" else "Pause")
                         }
                         OutlinedButton(onClick = { ctx.node.disconnect(d.id) }, icon = XoIcons.Unlink) { Text("Disconnect") }
                     }
-                    DeviceStatus.DISCONNECTED -> {
+                    DeviceStatus.DISCONNECTED -> if (d.browser) {
+                        Text("A browser connects by itself when the web viewer is opened on it.", style = Xo.Caption, color = Xo.Subtle)
+                    } else {
                         Button(onClick = { ctx.node.connectToDevice(d.id) }, enabled = d.canConnect, icon = XoIcons.Refresh) { Text("Reconnect") }
                         if (!d.canConnect) Text("Not nearby right now. It reconnects by itself when it's back.", style = Xo.Caption, color = Xo.Subtle, modifier = Modifier.align(Alignment.CenterVertically))
                     }
@@ -410,8 +424,13 @@ internal fun DetailSection(title: String, icon: ImageVector, content: @Composabl
 @Composable
 private fun PermissionsCard(d: DeviceView, ctx: AppCtx, clip: xo.core.clipboard.ClipboardPeer?) {
     DetailSection("What ${d.name} may do here", XoIcons.Key) {
-        Text("Each permission is separate: allowing one never allows another.", style = Xo.Caption, color = Xo.Subtle, modifier = Modifier.padding(bottom = 6.dp))
+        Text(
+            "Each permission is separate: allowing one never allows another." +
+                if (d.browser) " A web browser can only use the screen, the mouse and the keyboard." else "",
+            style = Xo.Caption, color = Xo.Subtle, modifier = Modifier.padding(bottom = 6.dp),
+        )
         val features = Feature.ALL.filter {
+            if (d.browser && it !in listOf(Feature.SCREEN, Feature.REMOTE_CONTROL, Feature.KEYBOARD)) return@filter false
             when (it) {
                 Feature.SCREEN -> ctx.screen.canShare
                 Feature.REMOTE_CONTROL, Feature.KEYBOARD -> ctx.remote.canBeControlled

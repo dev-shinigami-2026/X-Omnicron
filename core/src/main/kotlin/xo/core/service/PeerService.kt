@@ -117,6 +117,12 @@ interface PeerService {
     /** Control-message types this service owns are those starting with this prefix. */
     val controlPrefix: String
 
+    /**
+     * Whether a web browser using the web viewer (e.g. an iPad) may reach this service. Off unless
+     * a service is made for it: a browser device never sees the others at all.
+     */
+    val supportsBrowser: Boolean get() = false
+
     fun onConnected(link: PeerLink) {}
 
     /** [link] is the session that ended; a newer session to the same peer may already be up. */

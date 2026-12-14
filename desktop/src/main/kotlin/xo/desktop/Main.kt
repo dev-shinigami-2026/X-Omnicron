@@ -55,6 +55,7 @@ class ReceiveFolder(dataDir: File) {
  *   --data-dir=PATH   where identity, trusted devices and settings are stored
  *   --port=N          TCP port to listen on (default 47821)
  *   --minimized       start in the system tray without opening the window (used when starting with Windows)
+ *   --web-dev-port=N  with the web viewer on, also serve it on http://localhost:N (testing the page on this computer)
  */
 fun main(args: Array<String>) {
     // Also set in the launcher's JVM args; repeated here for runs from an IDE.
@@ -118,6 +119,8 @@ fun main(args: Array<String>) {
     val usb = UsbBridge({ node.local.value.port }) { println(it) }
     usb.setEnabled(settings.usbBridge)
     usb.start()
+    val web = DesktopWebViewer(node, dataDir, settings, opts["web-dev-port"]?.toIntOrNull()) { println(it) }
+    web.applySetting()
 
     val showRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     instance.listen { showRequests.tryEmit(Unit) }
@@ -129,6 +132,7 @@ fun main(args: Array<String>) {
         val trayState = rememberTrayState()
         val icon = remember { BitmapPainter(useResource("xo-icon.png", ::loadImageBitmap)) }
         fun quit() {
+            web.stop()
             usb.stop()
             node.stop()
             instance.close()
@@ -180,7 +184,7 @@ fun main(args: Array<String>) {
             }
             XoTheme(settings.scale, dark, settings.accent, reducedMotion = remember { systemReducedMotion() }) {
                 DesktopApp(
-                    node, transfers, receiveFolder, clipboard, remote, screen, settings, screenSource, usb, messages, notifications,
+                    node, transfers, receiveFolder, clipboard, remote, screen, settings, screenSource, usb, messages, notifications, web,
                     openRequest = openMessages,
                     popup = { title, text -> if (tray) trayState.sendNotification(Notification(title, text, Notification.Type.None)) },
                     windowActive = { window.isVisible && window.isActive },

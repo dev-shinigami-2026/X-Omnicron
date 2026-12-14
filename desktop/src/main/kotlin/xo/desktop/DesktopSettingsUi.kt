@@ -420,6 +420,7 @@ private fun Display(ctx: AppCtx) {
             style = Xo.Caption, color = Xo.Subtle,
         )
     }
+    WebViewerSection(ctx)
     DetailSection("Performance profiles", XoIcons.Gauge) {
         Text(
             "The profile follows the connection by itself. Wireless: the stream starts at a middle quality and raises it while the network keeps up. " +
@@ -446,6 +447,78 @@ private fun Display(ctx: AppCtx) {
                     style = Xo.Caption, color = Xo.Subtle,
                 )
             }
+        }
+    }
+}
+
+/** iPad and other browsers: the switch, the QR code to open the setup page, and what to check. */
+@Composable
+private fun WebViewerSection(ctx: AppCtx) {
+    val on = ctx.settings.webViewer
+    var server by remember { mutableStateOf(ctx.web.server) }
+    LaunchedEffect(on) {
+        while (on && server == null) { kotlinx.coroutines.delay(100); server = ctx.web.server }
+    }
+    DetailSection("iPad and other tablets (web viewer)", XoIcons.Globe) {
+        SettingSwitch(
+            "Web viewer",
+            "Lets a tablet without the X Omnicron app, such as an iPad, show this computer's screen in its browser and use touch as the mouse. " +
+                "It pairs like any device, with the same code, and you allow each permission. Off: nothing is served.",
+            on, ctx.web::setEnabled,
+        )
+        val s = server?.state?.collectAsState()?.value
+        if (!on) return@DetailSection
+        when {
+            s == null -> Row(verticalAlignment = Alignment.CenterVertically) { Spinner(); Spacer(Modifier.width(10.dp)); Text("Starting…", style = Xo.Caption) }
+            s.error != null -> Notice(s.error!!, Xo.Bad, XoIcons.Alert, "The web viewer couldn't start")
+            !s.running -> Row(verticalAlignment = Alignment.CenterVertically) { Spinner(); Spacer(Modifier.width(10.dp)); Text("Starting…", style = Xo.Caption) }
+            s.setupUrls.isEmpty() -> Text("Not connected to any local network. Join the tablet's Wi-Fi or a hotspot first.", style = Xo.Caption, color = Xo.Warn)
+            else -> {
+                LaunchedEffect(server) { while (true) { kotlinx.coroutines.delay(5_000); server?.refreshAddresses() } }
+                var chosen by remember { mutableStateOf(0) }
+                val url = s.setupUrls[chosen.coerceIn(0, s.setupUrls.lastIndex)]
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    QrCode(url, Modifier.size(180.dp))
+                    Column(Modifier.widthIn(min = 240.dp, max = 460.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("On the iPad", style = Xo.Emphasis)
+                        Text(
+                            "1. Join the same Wi-Fi or hotspot as this computer.\n" +
+                                "2. Open the Camera and point it at this code, then tap the link. (Or type the address below in Safari.)\n" +
+                                "3. The page shows a one-time setup: install the small certificate profile and turn on trust for it.\n" +
+                                "4. Open the web viewer and check that both screens show the same pairing code.",
+                            style = Xo.Caption, color = Xo.Subtle,
+                        )
+                        if (s.setupUrls.size > 1) {
+                            Text("This computer is on several networks; pick the tablet's:", style = Xo.Caption, color = Xo.Subtle)
+                            ChoiceChips(s.setupUrls.indices.toList(), chosen.coerceIn(0, s.setupUrls.lastIndex), { s.setupUrls[it].removePrefix("http://").substringBefore(':') }, { chosen = it })
+                        }
+                        InfoRow("Setup address", url, mono = true)
+                        InfoRow("Certificate fingerprint", s.fingerprint, mono = true)
+                    }
+                }
+                Text(
+                    "The fingerprint lets you check, on the iPad (Settings → General → VPN & Device Management → the profile → More Details), that the certificate really came from this computer. " +
+                        "The certificate can only vouch for private network addresses and .local names. A browser can use the screen, the mouse and the keyboard; files, clipboard and messages stay in the apps. " +
+                        "Windows may ask whether X Omnicron may use private networks: allow it.",
+                    style = Xo.Caption, color = Xo.Subtle,
+                )
+                Notice(
+                    "The web viewer is new and hasn't been tried on a real iPad yet. If a step looks different on yours, the Android app is the tested way to use a tablet.",
+                    Xo.Info, XoIcons.Info,
+                )
+            }
+        }
+    }
+}
+
+/** Black modules on white with a quiet zone, which every camera reads in light and dark themes. */
+@Composable
+private fun QrCode(text: String, modifier: Modifier) {
+    val matrix = remember(text) { DesktopWebViewer.qr(text) }
+    androidx.compose.foundation.Canvas(modifier.clip(Xo.Field).background(Color.White).padding(12.dp)) {
+        val cell = size.minDimension / matrix.width
+        for (y in 0 until matrix.height) for (x in 0 until matrix.width) {
+            if (matrix[x, y]) drawRect(Color.Black, androidx.compose.ui.geometry.Offset(x * cell, y * cell), androidx.compose.ui.geometry.Size(cell + 0.5f, cell + 0.5f))
         }
     }
 }

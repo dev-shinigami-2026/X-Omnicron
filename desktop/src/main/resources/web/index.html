@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="X Omnicron">
+  <meta name="theme-color" content="#0D0E11">
+  <title>X Omnicron</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/viewer.js" defer></script>
+</head>
+<body>
+  <main id="panel" class="panel">
+    <header class="brand">
+      <img src="/icon.png" alt="" class="logo">
+      <div>
+        <h1>X Omnicron</h1>
+        <p class="sub" id="pc-name">Web viewer</p>
+      </div>
+    </header>
+
+    <!-- Waiting for the computer -->
+    <section id="v-connecting" class="view">
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="connecting-text">Connecting to the computer…</p>
+    </section>
+
+    <!-- The page didn't arrive over the secure address -->
+    <section id="v-insecure" class="view" hidden>
+      <h2>Open the secure address</h2>
+      <p>This page must be opened over HTTPS after this device trusts the computer's certificate.
+        Open the setup page shown in X Omnicron on the computer (Settings → Web viewer) and follow its steps.</p>
+    </section>
+
+    <!-- New pairing: compare the codes -->
+    <section id="v-pair" class="view" hidden>
+      <h2>Pair with this computer</h2>
+      <p>X Omnicron on <b class="pc"></b> now shows a pairing request. Check that it shows the same code:</p>
+      <p class="code" id="pair-code">––– –––</p>
+      <label class="field">
+        <span>Name of this device</span>
+        <input id="device-name" maxlength="64" autocomplete="off" autocapitalize="words" spellcheck="false">
+      </label>
+      <div class="row">
+        <button id="pair-yes" class="primary">The codes match · Pair</button>
+        <button id="pair-no" class="ghost">Cancel</button>
+      </div>
+      <p class="hint" id="pair-status">Then confirm on the computer too.</p>
+    </section>
+
+    <!-- The computer has a connection password -->
+    <section id="v-password" class="view" hidden>
+      <h2>Connection password</h2>
+      <p><b class="pc"></b> asks for its connection password before pairing.</p>
+      <form id="pw-form" class="stack">
+        <label class="field">
+          <span>Password</span>
+          <input id="pw-input" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="primary" type="submit" id="pw-go">Continue</button>
+      </form>
+      <p class="hint" id="pw-status"></p>
+    </section>
+
+    <!-- Paired: choose a screen -->
+    <section id="v-screens" class="view" hidden>
+      <h2>Show a screen</h2>
+      <p id="screens-hint" class="hint"></p>
+      <div id="screen-list" class="screens"></div>
+      <div class="row">
+        <button id="screens-refresh" class="ghost">Refresh</button>
+      </div>
+    </section>
+
+    <!-- Something ended -->
+    <section id="v-message" class="view" hidden>
+      <h2 id="msg-title">Disconnected</h2>
+      <p id="msg-text"></p>
+      <div class="row">
+        <button id="msg-retry" class="primary">Try again</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- The computer's screen -->
+  <div id="stage" class="stage" hidden>
+    <canvas id="picture"></canvas>
+    <img id="pointer" class="pointer" alt="" hidden>
+    <div id="toolbar" class="toolbar">
+      <button id="t-back" title="Back to the screen list" aria-label="Back">‹</button>
+      <span id="t-title" class="t-title"></span>
+      <span id="t-stats" class="t-stats" hidden></span>
+      <button id="t-keys" title="Keyboard" aria-label="Keyboard">⌨</button>
+      <button id="t-info" title="Statistics" aria-label="Statistics">ⓘ</button>
+      <button id="t-full" title="Full screen" aria-label="Full screen">⤢</button>
+    </div>
+    <div id="banner" class="banner" hidden></div>
+    <input id="keys" class="keys" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type on the computer">
+  </div>
+</body>
+</html>

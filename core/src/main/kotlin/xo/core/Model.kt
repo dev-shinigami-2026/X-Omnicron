@@ -130,6 +130,8 @@ data class DeviceView(
     val sessionId: String? = null,
     /** Features asked for right now, waiting for the user here. */
     val pendingAccess: Set<String> = emptySet(),
+    /** A web browser using the web viewer (e.g. an iPad), not an X Omnicron app. */
+    val browser: Boolean = false,
 )
 
 data class LocalState(

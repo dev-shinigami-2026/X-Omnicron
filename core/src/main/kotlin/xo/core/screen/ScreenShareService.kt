@@ -269,6 +269,8 @@ class ScreenShareService(
 ) : PeerService {
     override val channel = 4
     override val controlPrefix = "sd_"
+    /** The web viewer shows this computer's screens (as a viewer only). */
+    override val supportsBrowser = true
 
     private val links = ConcurrentHashMap<String, PeerLink>()
     private val sender: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "xo-screen").apply { isDaemon = true } }

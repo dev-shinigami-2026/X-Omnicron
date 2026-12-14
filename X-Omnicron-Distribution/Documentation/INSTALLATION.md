@@ -17,7 +17,7 @@ Download from the **Releases** page of this repository (right side of the reposi
 | Any other Linux, or an older Ubuntu/Debian | `X-Omnicron-vX.Y.Z-Linux-x64.AppImage` |
 | A Mac with Apple silicon (M1, M2, M3, M4…) | `X-Omnicron-vX.Y.Z-macOS-arm64.dmg` |
 | A Mac with an Intel processor | `X-Omnicron-vX.Y.Z-macOS-x64.dmg` |
-| iPhone or iPad | Not available yet (see below) |
+| iPhone or iPad | No app. An iPad can use the web viewer in Safari (preview, see below) |
 
 A file that isn't listed on a release did not pass its build or tests for that version.
 
@@ -114,6 +114,17 @@ If it says FUSE is missing, install `libfuse2` (Ubuntu: `sudo apt install libfus
 ### iOS and iPadOS
 
 There is no X Omnicron app for iPhone or iPad yet. An iOS app would have to be built with Xcode, signed with an Apple Developer account and distributed through the App Store or TestFlight; Apple doesn't allow installing it any other way. See `../iOS/Distribution-Information/README.md`.
+
+**iPad as a screen for the computer (web viewer, preview, not yet tested on a real iPad).** Nothing is installed from an app store:
+
+1. On the computer: **Settings → Display and performance → Web viewer** → turn it on. A QR code appears. If Windows asks whether X Omnicron may use private networks, allow it.
+2. Put the iPad on the same Wi-Fi or hotspot. Open the **Camera**, point it at the QR code and tap the link (or type the setup address shown under the code into Safari).
+3. One-time setup, as the page explains: tap **Download the profile** → **Allow** → **Close**. Open **Settings** → **Profile Downloaded** → **Install** → enter the passcode → **Install**. Then **Settings → General → About → Certificate Trust Settings** → turn on **X Omnicron local CA (your computer's name)**. iPadOS calls the profile "Not Verified" because it is made by your computer, not bought from a certificate company.
+4. Optional check: in **Settings → General → VPN & Device Management** → the profile → **More Details**, the SHA-256 fingerprint must start with the digits shown under the QR code on the computer.
+5. Tap **Open the web viewer**. Check that the iPad and the computer show the same 6-digit code, and confirm on both.
+6. On the computer, under **Devices** → the iPad → **What … may do here**, allow **See this screen**, and **Control the mouse** / **Type on the keyboard** if the iPad should control it.
+
+Tip: in Safari, **Share → Add to Home Screen** keeps the viewer one tap away. To stop trusting the computer, remove the profile in **Settings → General → VPN & Device Management**.
 
 ## 3. Connect your devices
 

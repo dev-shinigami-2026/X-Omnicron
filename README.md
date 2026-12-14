@@ -54,7 +54,8 @@ system can do and how it was tested:
 > Every download is built and tested automatically by GitHub from the code in this repository. A
 > package is only published after it was installed and started on a clean machine of that system.
 > The current downloads are **test builds (pre-release)**: not every system has been tried by a
-> person yet. iOS and iPadOS are not available (there is no iOS app yet).
+> person yet. There is no iOS app; an iPad can use the new **web viewer** in Safari to show and
+> control the computer's screen (preview, not yet tested on a real iPad).
 
 > [!IMPORTANT]
 > **Checked before publishing:** every file is scanned for malware, and GitHub signs a proof that it

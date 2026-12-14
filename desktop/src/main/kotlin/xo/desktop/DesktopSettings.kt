@@ -46,6 +46,11 @@ class DesktopSettings(dataDir: File) {
     var trayTipShown by mutableStateOf(props.getProperty("tray.tip")?.toBooleanStrictOrNull() ?: false)
         private set
 
+    /** Serve the web viewer, so a tablet without the app (an iPad) can use this screen in its browser. Off until turned on. */
+    var webViewer by mutableStateOf(props.getProperty("web.viewer")?.toBooleanStrictOrNull() ?: false)
+        private set
+
+    fun changeWebViewer(on: Boolean) { webViewer = on; save() }
     fun changePhonePopups(on: Boolean) { phonePopups = on; save() }
     fun changeKeepInTray(on: Boolean) { keepInTray = on; save() }
     fun markTrayTipShown() { trayTipShown = true; save() }
@@ -79,6 +84,7 @@ class DesktopSettings(dataDir: File) {
         props.setProperty("phone.popups", phonePopups.toString())
         props.setProperty("tray.keep", keepInTray.toString())
         props.setProperty("tray.tip", trayTipShown.toString())
+        props.setProperty("web.viewer", webViewer.toString())
         runCatching {
             file.parentFile?.mkdirs()
             file.outputStream().use { props.store(it, "X Omnicron interface settings") }
