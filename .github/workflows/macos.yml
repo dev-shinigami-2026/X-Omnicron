@@ -1,27 +1,41 @@
-# macOS for Apple silicon, built by hand.
+# The Mac packages, in their own workflow.
 #
-# GitHub's Apple-silicon Macs have not been available to this project: every job so far waited and
-# was cancelled ("not acquired by Runner ... due to capacity constraints") without running anything,
-# on macos-15 and macos-26 alike, while the Intel Macs start at once. So this runs only when started
-# by hand, and never marks a release build as failed:
-#   Actions -> "macOS (Apple silicon)" -> Run workflow -> "Use workflow from": a version tag (e.g.
-#   v0.2.0) builds, tests and adds the package to that release (same malware scan, checksums and
-#   provenance as every other package); a branch only builds and tests it.
-name: macOS (Apple silicon)
+# GitHub's Macs are often all busy for this project: a job then waits and is cancelled ("not
+# acquired by Runner ... due to capacity constraints") without running anything. That says nothing
+# about the code, so it must not mark the main Build as failed. This workflow:
+#   - for each version tag: runs the tests on an Intel Mac, builds, install-tests and adds the Intel
+#     .dmg to that release once the Build workflow has published it (same malware scan, checksums
+#     and provenance as every other package);
+#   - by hand (Actions -> macOS -> Run workflow): builds Intel or Apple silicon from a branch (only
+#     builds and tests) or from a version tag (also adds the package to that release).
+# GitHub has not yet given this project an Apple-silicon Mac, so that one is only built by hand.
+# If a run was cancelled for lack of a Mac: open it and choose "Re-run all jobs".
+name: macOS
 
 on:
+  push:
+    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      arch:
+        description: Which Mac
+        type: choice
+        options: [x64, arm64]
+        default: x64
+
 permissions:
   contents: read
 
 concurrency:
-  group: macos-arm-${{ github.ref }}
+  group: macos-${{ github.ref }}-${{ inputs.arch || 'x64' }}
   cancel-in-progress: true
 
 jobs:
-  macos-arm:
-    name: macOS arm64
-    runs-on: macos-26
+  macos:
+    name: macOS ${{ inputs.arch || 'x64' }}
+    runs-on: ${{ (inputs.arch || 'x64') == 'arm64' && 'macos-26' || 'macos-15-intel' }}
+    env:
+      ARCH: ${{ inputs.arch || 'x64' }}
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
@@ -37,7 +51,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v5
-      # The same tests as on the other systems, here on Apple silicon.
+      # Pairing, encryption, permissions, transfers and streaming between real nodes, on this Mac.
       - name: Tests
         run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
       - name: Signing certificate (when provided)
@@ -69,21 +83,24 @@ jobs:
           bash ./gradlew -Pxo.skipAndroid=true $tasks --console=plain 2>&1 | tee logs/build.log
           test "${PIPESTATUS[0]}" = 0
       - name: Mount, launch and remove
-        run: bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg arm64 2>&1 | tee logs/smoke.log; test "${PIPESTATUS[0]}" = 0
+        run: |
+          if [ "$ARCH" = arm64 ]; then expect=arm64; else expect=x86_64; fi
+          bash tools/ci/smoke-macos.sh desktop/build/compose/binaries/main/dmg/*.dmg "$expect" 2>&1 | tee logs/smoke.log
+          test "${PIPESTATUS[0]}" = 0
       - name: Name the disk image
         run: |
           mkdir -p dist
-          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v${{ steps.v.outputs.version }}-macOS-arm64.dmg"
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist/X-Omnicron-v${{ steps.v.outputs.version }}-macOS-$ARCH.dmg"
       - uses: actions/upload-artifact@v6
-        with: { name: 'installer-macos-arm64', path: dist/, if-no-files-found: error }
+        with: { name: 'installer-macos-${{ env.ARCH }}', path: dist/, if-no-files-found: error }
       - uses: actions/upload-artifact@v6
         if: always()
-        with: { name: 'logs-macos-arm64', path: logs/, if-no-files-found: ignore }
+        with: { name: 'logs-macos-${{ env.ARCH }}', path: logs/, if-no-files-found: ignore }
 
   # Waits outside the release lock below, so the Build workflow can publish meanwhile.
   release-ready:
     name: Wait for the release
-    needs: macos-arm
+    needs: macos
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -101,7 +118,7 @@ jobs:
 
   publish:
     name: Add to the release
-    needs: [macos-arm, release-ready]
+    needs: [macos, release-ready]
     concurrency: { group: 'release-${{ github.ref_name }}', cancel-in-progress: false }
     runs-on: ubuntu-latest
     permissions:
@@ -109,14 +126,14 @@ jobs:
       id-token: write
       attestations: write
     env:
-      VERSION: ${{ needs.macos-arm.outputs.version }}
+      VERSION: ${{ needs.macos.outputs.version }}
       TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
-        with: { name: 'installer-macos-arm64', path: artifacts }
+        with: { pattern: 'installer-macos-*', path: artifacts, merge-multiple: true }
       - name: Collect, scan for malware, checksum
         run: bash tools/ci/publish-release.sh prepare
       - name: Sign the build provenance

@@ -28,7 +28,10 @@ Or on GitHub: **Releases** → **Draft a new release** → **Choose a tag** → 
 **Create new tag** → leave title and text empty → tick **Set as a pre-release** →
 **Publish release**. The build fills in the files and the text.
 
-This starts **Build** (all systems, about 15 minutes). A tag that doesn't match `APP_VERSION` stops the build with a clear
+This starts **Build** (Windows, Linux and Android, about 15 minutes) and **macOS**, which tests
+and builds the Intel Mac package and adds it to the release once Build has published it (when one
+of GitHub's Macs is free; if not, open that run later and choose **Re-run all jobs**). Wait until
+the Mac package is on the page before making the release stable. A tag that doesn't match `APP_VERSION` stops the build with a clear
 error.
 
 ## 3. Test, then make it stable
@@ -46,7 +49,7 @@ publish the next version (`0.3.1`); a tag is never moved to another commit.
 - **A platform is missing from the release:** open the run in **Actions**, look at the failed
   job, fix the cause, and publish a new patch version.
 - **Mac with Apple silicon:** it's built by hand, because GitHub's Apple-silicon Macs have not
-  been available to this project. **Actions** → **macOS (Apple silicon)** → **Run workflow** →
-  under *Use workflow from* choose the tag (e.g. `v0.3.0`) → **Run workflow**. If a Mac is free, it
+  been available to this project. **Actions** → **macOS** → **Run workflow** →
+  under *Use workflow from* choose the tag (e.g. `v0.3.0`), set *Which Mac* to **arm64** → **Run workflow**. If a Mac is free, it
   builds, tests and adds the package to that release; if not, the run is cancelled after waiting
   and nothing changes.

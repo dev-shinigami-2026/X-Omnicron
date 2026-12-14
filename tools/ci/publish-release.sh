@@ -97,12 +97,15 @@ row() { # pattern, description
   echo
   echo "How to install each one: [INSTALLATION.md]($repo/blob/$TAG/X-Omnicron-Distribution/Documentation/INSTALLATION.md). iPhone and iPad: there is no iOS app; an iPad can use the computer app's web viewer (preview)."
   missing=""
-  for want in Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi macOS-x64.dmg \
+  for want in Windows-x64.exe Windows-x64.msi Windows-arm64.exe Windows-arm64.msi \
               Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb \
               Fedora-arm64.rpm Linux-arm64.AppImage Android; do
     compgen -G "release/*$want*" >/dev/null || missing="$missing $want"
   done
   [ -z "$missing" ] || { echo; echo "Not in this release (its build or install test did not pass; see the Actions run):$missing"; }
+  # The Mac packages come from their own workflow (macos.yml), which adds them when a Mac is free.
+  compgen -G "release/*macOS-x64*" >/dev/null \
+    || { echo; echo "Mac with Intel processor: built separately and added to this page when one of GitHub's Macs is free."; }
   compgen -G "release/*macOS-arm64*" >/dev/null \
     || { echo; echo "Mac with Apple silicon: not in this release yet (GitHub had no Apple-silicon build machine free)."; }
   echo

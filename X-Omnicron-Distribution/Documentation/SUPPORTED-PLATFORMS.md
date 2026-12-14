@@ -16,7 +16,7 @@
 | macOS Intel | `.dmg` | GitHub Actions (`macos-15-intel`) | **Preview.** CI: core tests, bundle checks (name, icon, architecture, local-network text), launch, remove. Not tested with other devices. Unsigned unless Apple credentials are configured. |
 | iOS / iPadOS | No app. iPad: **web viewer** in Safari, served by the computer app | — | **Not tested on a real iPad.** There is no iOS app. The web viewer (see below) is covered by automated tests (certificate, HTTPS, WebSocket, pairing, permissions) and its page was tried in a desktop Chromium browser against a test pattern. |
 
-CI also runs the core test suite on Linux, Windows and macOS. Those tests pair real X Omnicron nodes over loopback and check encryption, the connection password, permissions, history integrity, file transfer, clipboard, remote control and screen streaming.
+CI runs the core test suite on Linux and Windows for every change, and on macOS for every release. Those tests pair real X Omnicron nodes over loopback and check encryption, the connection password, permissions, history integrity, file transfer, clipboard, remote control and screen streaming.
 
 ## Features by platform
 
