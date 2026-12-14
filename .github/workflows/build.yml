@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +60,24 @@ jobs:
         if: always()
         with:
           name: test-reports-${{ matrix.os }}
+          path: core/build/reports/tests/
+          if-no-files-found: ignore
+
+  # Its own job: GitHub's Macs can be busy for a long time, and that must not hold back the other
+  # systems. The macOS packages are only published if these tests pass.
+  tests-macos:
+    name: Tests (macOS)
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash ./gradlew -Pxo.skipAndroid=true :core:test --console=plain
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-macos
           path: core/build/reports/tests/
           if-no-files-found: ignore
 
@@ -290,16 +308,14 @@ jobs:
 
   publish:
     name: Publish downloads
-    needs: [version, tests, windows, linux, macos, android]
-    # Only from the main branch, and only when no test failed. A test machine GitHub couldn't
-    # provide (busy macOS runners end up "cancelled") doesn't block it; a failing test does.
-    # Packages from platforms that passed are published even if another platform failed; the
-    # text lists what's missing.
+    # Doesn't wait for macOS: the "Add macOS downloads" job below adds those when they're ready.
+    needs: [version, tests, windows, linux, android]
+    # Only from the main branch, and only when the tests passed. Packages from platforms that
+    # passed are published even if another platform failed; the text lists what's missing.
     if: >-
       always() && github.event_name != 'pull_request'
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-      && (needs.tests.result == 'success' || needs.tests.result == 'cancelled')
-      && needs.version.outputs.version != ''
+      && needs.tests.result == 'success' && needs.version.outputs.version != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -312,91 +328,36 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
-      - name: Collect, check and checksum
-        run: |
-          mkdir -p release
-          shopt -s nullglob
-          for f in artifacts/*; do
-            case "$f" in
-              *UNSIGNED*) echo "Skipping $f: not signed." ;;
-              *) cp "$f" release/ ;;
-            esac
-          done
-          ls release/* >/dev/null 2>&1 || { echo "::error::No package passed its tests"; exit 1; }
-          # Nothing empty or truncated is published.
-          for f in release/*; do
-            size=$(stat -c %s "$f")
-            [ "$size" -gt 1000000 ] || { echo "::error::$f is only $size bytes"; exit 1; }
-          done
-          (cd release && sha256sum * > CHECKSUMS.txt)
-          cat release/CHECKSUMS.txt
-      - name: Release text
-        run: |
-          {
-            echo "**X Omnicron v$VERSION** · test build of commit ${GITHUB_SHA::7} · $(date -u +%Y-%m-%d)"
-            echo
-            echo "One Ecosystem. All Your Devices. Zero Internet Dependency. Everything runs between your own devices over Wi-Fi, a hotspot or a USB cable; no account, no cloud."
-            echo
-            echo "> **Pre-release.** Each desktop package below was installed and started automatically on a clean machine of that system, where it ran and accepted connections; packages that failed this are left out. They have not all been tried by a person yet. The Android app was built but not started on a phone by the build."
-            echo
-            echo "### Downloads"
-            echo
-            echo "| Your system | File | Size |"
-            echo "| --- | --- | --- |"
-            for f in release/X-Omnicron-*; do
-              n=$(basename "$f")
-              case "$n" in
-                *Windows-x64.exe) os="**Windows 10/11** (most PCs): start here" ;;
-                *Windows-x64.msi) os="Windows 10/11, MSI for IT deployment" ;;
-                *Windows-arm64.exe) os="Windows 11 on ARM (Snapdragon PCs)" ;;
-                *Windows-arm64.msi) os="Windows 11 on ARM, MSI" ;;
-                *Android.apk) os="**Android** 8.0 and newer" ;;
-                *Android-test.apk) os="**Android** 8.0 and newer (test key: uninstall an older test build first)" ;;
-                *Ubuntu-Debian-x64.deb) os="**Ubuntu / Debian / Mint** (Intel/AMD)" ;;
-                *Ubuntu-Debian-arm64.deb) os="Ubuntu / Debian (ARM64, e.g. Raspberry Pi 4/5)" ;;
-                *Fedora-x64.rpm) os="**Fedora / RHEL / openSUSE** (Intel/AMD)" ;;
-                *Fedora-arm64.rpm) os="Fedora / RHEL (ARM64)" ;;
-                *Linux-x64.AppImage) os="Any Linux (Intel/AMD), no install needed" ;;
-                *Linux-arm64.AppImage) os="Any Linux (ARM64), no install needed" ;;
-                *macOS-arm64.dmg) os="**Mac** with Apple silicon (M1 and later)" ;;
-                *macOS-x64.dmg) os="**Mac** with Intel processor" ;;
-                *) os="" ;;
-              esac
-              size=$(numfmt --to=iec-i --suffix=B "$(stat -c %s "$f")")
-              echo "| $os | [\`$n\`](https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/$n) | $size |"
-            done
-            echo
-            echo "How to install each one: [INSTALLATION.md](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/X-Omnicron-Distribution/Documentation/INSTALLATION.md). To check a download, compare its SHA-256 with \`CHECKSUMS.txt\`."
-            echo
-            echo "Not signed with a paid certificate: Windows may show \"Windows protected your PC\" (choose *More info → Run anyway*) and macOS may say the app can't be checked (right-click the app → *Open*)."
-            echo
-            echo "iOS and iPadOS: not available (there is no iOS app yet)."
-            missing=""
-            for want in Windows-x64.exe Windows-x64.msi Windows-arm64.msi Android Ubuntu-Debian-x64.deb Fedora-x64.rpm Linux-x64.AppImage Ubuntu-Debian-arm64.deb Fedora-arm64.rpm Linux-arm64.AppImage macOS-arm64.dmg macOS-x64.dmg; do
-              ls release/*"$want"* >/dev/null 2>&1 || missing="$missing $want"
-            done
-            [ -z "$missing" ] || { echo; echo "Not in this build (its build or install test did not pass; see the Actions run):$missing"; }
-            echo
-            cat X-Omnicron-Distribution/Documentation/RELEASE-NOTES.md
-          } > release-body.md
-          cat release-body.md >> "$GITHUB_STEP_SUMMARY"
+      # macOS jobs may still be running: publish only what is finished now.
+      - run: rm -f artifacts/*macOS*
       - name: Publish on the Releases page
-        run: |
-          state=$(gh release view "$TAG" --json isPrerelease,isDraft --jq 'if (.isPrerelease or .isDraft) then "test" else "final" end' 2>/dev/null || echo none)
-          if [ "$state" = final ]; then
-            echo "::warning::$TAG is already a full release and is left as it is. Raise APP_VERSION in core/src/main/kotlin/xo/core/Model.kt to publish new downloads."
-            exit 0
-          fi
-          # Replace the previous test build of this version, tag included, so it points at this commit.
-          if [ "$state" = test ]; then gh release delete "$TAG" --cleanup-tag --yes; fi
-          gh release create "$TAG" release/* --target "$GITHUB_SHA" --prerelease \
-            --title "X Omnicron v$VERSION (test build)" --notes-file release-body.md
-          echo "Published: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: bash tools/ci/publish-release.sh create
+
+  publish-macos:
+    name: Add macOS downloads
+    needs: [version, tests-macos, macos, publish]
+    if: >-
+      always() && needs.publish.result == 'success' && needs.tests-macos.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      # Everything that passed in this run, so the page and CHECKSUMS.txt list all of it.
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'installer-*', path: artifacts, merge-multiple: true }
+      - name: Add to the release
+        run: bash tools/ci/publish-release.sh update
 
   summary:
     name: Summary
     if: always()
-    needs: [tests, windows, linux, macos, android, apple-mobile, publish]
+    needs: [tests, tests-macos, windows, linux, macos, android, apple-mobile, publish, publish-macos]
     runs-on: ubuntu-latest
     steps:
       - name: Results by platform
