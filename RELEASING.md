@@ -28,9 +28,7 @@ Or on GitHub: **Releases** → **Draft a new release** → **Choose a tag** → 
 **Create new tag** → leave title and text empty → tick **Set as a pre-release** →
 **Publish release**. The build fills in the files and the text.
 
-This starts two workflows: **Build** (all systems, about 15 minutes) and
-**macOS (Apple silicon)**, which adds the Apple-silicon Mac package when one of GitHub's
-Apple-silicon Macs is free. A tag that doesn't match `APP_VERSION` stops the build with a clear
+This starts **Build** (all systems, about 15 minutes). A tag that doesn't match `APP_VERSION` stops the build with a clear
 error.
 
 ## 3. Test, then make it stable
@@ -47,5 +45,8 @@ publish the next version (`0.3.1`); a tag is never moved to another commit.
 
 - **A platform is missing from the release:** open the run in **Actions**, look at the failed
   job, fix the cause, and publish a new patch version.
-- **Apple silicon cancelled for lack of a Mac:** **Actions** → **macOS (Apple silicon)** → the run →
-  **Re-run all jobs**.
+- **Mac with Apple silicon:** it's built by hand, because GitHub's Apple-silicon Macs have not
+  been available to this project. **Actions** → **macOS (Apple silicon)** → **Run workflow** →
+  under *Use workflow from* choose the tag (e.g. `v0.3.0`) → **Run workflow**. If a Mac is free, it
+  builds, tests and adds the package to that release; if not, the run is cancelled after waiting
+  and nothing changes.

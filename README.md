@@ -47,10 +47,10 @@ On the [releases page](https://github.com/dev-shinigami-2026/X-Omnicron/releases
 | 🟦 | Windows 10 / 11 (most PCs) | `…-Windows-x64.exe` |
 | 🟦 | Windows 11 on ARM (Snapdragon PCs) | `…-Windows-arm64.exe` |
 | 🟧 | Android 8.0 and newer | `…-Android.apk` or `…-Android-test.apk` |
-| 🟪 | Mac with Apple silicon (M1 and later) | `…-macOS-arm64.dmg` |
+| 🟪 | Mac with Apple silicon (M1 and later) | `…-macOS-arm64.dmg` (not built yet, see below) |
 | 🟪 | Mac with Intel processor | `…-macOS-x64.dmg` |
 | 🟩 | Ubuntu, Debian, Linux Mint | `…-Ubuntu-Debian-x64.deb` |
-| 🟩 | Fedora, RHEL, openSUSE | `…-Fedora-x64.rpm` |
+| 🟩 | Fedora, RHEL | `…-Fedora-x64.rpm` |
 | 🟩 | Any other Linux | `…-Linux-x64.AppImage` |
 
 📘 Step-by-step installation for each system:
@@ -61,6 +61,8 @@ system can do and how it was tested:
 > [!NOTE]
 > Every download is built and tested automatically by GitHub from the code in this repository. A
 > package is only published after it was installed and started on a clean machine of that system.
+> No Apple-silicon Mac package yet: GitHub hasn't had an Apple-silicon build machine free for this
+> project so far. It will be added once one is.
 > What's new in each version: [CHANGELOG.md](CHANGELOG.md). There is no iOS app; an iPad can use
 > the new **web viewer** in Safari to show and control the computer's screen (preview, not yet
 > tested on a real iPad).

@@ -13,9 +13,9 @@ Download from the **Releases** page of this repository (right side of the reposi
 | A Windows 11 PC with a Snapdragon (ARM) processor | `X-Omnicron-vX.Y.Z-Windows-arm64.exe` |
 | An Android phone or tablet | `X-Omnicron-vX.Y.Z-Android.apk` (or `…-Android-test.apk` in test builds) |
 | Ubuntu, Debian, Linux Mint, Pop!_OS | `X-Omnicron-vX.Y.Z-Ubuntu-Debian-x64.deb` |
-| Fedora, RHEL, Rocky, AlmaLinux, openSUSE | `X-Omnicron-vX.Y.Z-Fedora-x64.rpm` |
+| Fedora, RHEL, Rocky, AlmaLinux | `X-Omnicron-vX.Y.Z-Fedora-x64.rpm` |
 | Any other Linux, or an older Ubuntu/Debian | `X-Omnicron-vX.Y.Z-Linux-x64.AppImage` |
-| A Mac with Apple silicon (M1, M2, M3, M4…) | `X-Omnicron-vX.Y.Z-macOS-arm64.dmg` |
+| A Mac with Apple silicon (M1, M2, M3, M4…) | `X-Omnicron-vX.Y.Z-macOS-arm64.dmg` (not built yet) |
 | A Mac with an Intel processor | `X-Omnicron-vX.Y.Z-macOS-x64.dmg` |
 | iPhone or iPad | No app. An iPad can use the web viewer in Safari (preview, see below) |
 
@@ -89,7 +89,7 @@ Start it from the applications menu ("X Omnicron"). The `.deb` is built on Ubunt
 sudo dnf install ./X-Omnicron-vX.Y.Z-Fedora-x64.rpm
 ```
 
-On openSUSE use `sudo zypper install ./X-Omnicron-…rpm`.
+openSUSE names some libraries differently, so this package may not install there; use the AppImage instead.
 
 ### Other Linux distributions (AppImage)
 

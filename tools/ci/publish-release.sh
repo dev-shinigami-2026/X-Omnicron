@@ -87,7 +87,7 @@ row() { # pattern, description
   row "macOS-arm64.dmg"          "**Mac** with Apple silicon (M1 and later)"
   row "macOS-x64.dmg"            "**Mac** with Intel processor"
   row "Ubuntu-Debian-x64.deb"    "**Ubuntu / Debian / Mint** (Intel/AMD)"
-  row "Fedora-x64.rpm"           "**Fedora / RHEL / openSUSE** (Intel/AMD)"
+  row "Fedora-x64.rpm"           "**Fedora / RHEL** (Intel/AMD)"
   row "Linux-x64.AppImage"       "Any Linux (Intel/AMD), no install needed"
   row "Ubuntu-Debian-arm64.deb"  "Ubuntu / Debian (ARM64, e.g. Raspberry Pi 4/5)"
   row "Fedora-arm64.rpm"         "Fedora / RHEL (ARM64)"
@@ -104,7 +104,7 @@ row() { # pattern, description
   done
   [ -z "$missing" ] || { echo; echo "Not in this release (its build or install test did not pass; see the Actions run):$missing"; }
   compgen -G "release/*macOS-arm64*" >/dev/null \
-    || { echo; echo "Mac with Apple silicon: built on its own and added to this page when it's ready."; }
+    || { echo; ''s ready."; }
   echo
   echo "## How these packages were checked"
   echo

@@ -1,21 +1,16 @@
-# macOS for Apple silicon, in its own workflow.
+# macOS for Apple silicon, built by hand.
 #
-# GitHub's Apple-silicon Macs can all be busy: a job then waits and is cancelled ("not acquired by
-# Runner ... due to capacity constraints") without running anything. Inside the Build workflow that
-# would mark the whole build as failed, so this package is built here: for each version tag, and
-# added to that release once the Build workflow has published it (same malware scan, checksums and
-# provenance as every other package). "Run workflow" builds and tests it on any branch without
-# publishing.
-#
-# If a release run was cancelled for lack of a Mac: Actions -> "macOS (Apple silicon)" -> the run ->
-# "Re-run all jobs".
+# GitHub's Apple-silicon Macs have not been available to this project: every job so far waited and
+# was cancelled ("not acquired by Runner ... due to capacity constraints") without running anything,
+# on macos-15 and macos-26 alike, while the Intel Macs start at once. So this runs only when started
+# by hand, and never marks a release build as failed:
+#   Actions -> "macOS (Apple silicon)" -> Run workflow -> "Use workflow from": a version tag (e.g.
+#   v0.2.0) builds, tests and adds the package to that release (same malware scan, checksums and
+#   provenance as every other package); a branch only builds and tests it.
 name: macOS (Apple silicon)
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
-
 permissions:
   contents: read
 

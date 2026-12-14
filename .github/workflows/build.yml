@@ -6,7 +6,7 @@
 # the tag v<APP_VERSION> (Model.kt), e.g. v0.2.0, runs the same build and publishes the packages
 # that passed on the Releases page as a pre-release. Once they've been tried on real devices,
 # promote it to a full release on GitHub; a full release is never changed by a build. See
-# RELEASING.md. macOS for Apple silicon is built and added to the release by macos-arm.yml.
+# RELEASING.md. macOS for Apple silicon is built by hand with macos-arm.yml.
 ## Optional secrets (a step is skipped, and the package marked unsigned, when they are missing):
 #   Android:  ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 #   Windows:  WINDOWS_CERT_PFX_BASE64, WINDOWS_CERT_PASSWORD
@@ -167,7 +167,10 @@ jobs:
         run: |
           mkdir -p logs
           bash ./gradlew -Pxo.skipAndroid=true :desktop:packageDeb :desktop:packageRpm :desktop:createDistributable --console=plain 2>&1 | tee logs/build.log
-          test "${PIPESTATUS[0]}" = 0
+          status=${PIPESTATUS[0]}
+          # jpackage writes its own errors to a file; show them.
+          [ "$status" = 0 ] || cat desktop/build/compose/logs/*/jpackage-*-err.txt 2>/dev/null || true
+          test "$status" = 0
       - name: Build AppImage
         run: bash tools/ci/make-appimage.sh "dist/X-Omnicron-v$VERSION-Linux-${{ matrix.arch }}.AppImage" 2>&1 | tee logs/appimage.log; test "${PIPESTATUS[0]}" = 0
       - name: Install, launch and remove (DEB on Ubuntu)
@@ -360,5 +363,5 @@ jobs:
             echo
             echo "Matrix jobs (x64 / arm64) are listed separately in the run's job list. Only packages that installed, started and passed the malware scan are published."
             echo
-            echo "Packages are published only for version tags (see RELEASING.md). macOS for Apple silicon is built by its own workflow, **macOS (Apple silicon)**, for version tags."
+            echo "Packages are published only for version tags (see RELEASING.md). macOS for Apple silicon is built by hand with the **macOS (Apple silicon)** workflow."
           } >> "$GITHUB_STEP_SUMMARY"

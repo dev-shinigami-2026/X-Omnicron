@@ -4,7 +4,8 @@ Works fully offline between your own devices: local Wi-Fi, a hotspot or a USB ca
 
 ## New platforms
 
-- Packages for Windows ARM64, Ubuntu/Debian (`.deb`), Fedora (`.rpm`), any Linux (`.AppImage`) on x64 and ARM64, and macOS (`.dmg`) for Apple silicon and Intel, each built and install-tested by GitHub Actions. SUPPORTED-PLATFORMS.md says how far each system has been tested.
+- Packages for Windows ARM64, Ubuntu/Debian (`.deb`), Fedora (`.rpm`), any Linux (`.AppImage`) on x64 and ARM64, and macOS (`.dmg`) for Intel Macs, each built and install-tested by GitHub Actions. SUPPORTED-PLATFORMS.md says how far each system has been tested.
+- Mac with Apple silicon: no package in this release yet. GitHub had no Apple-silicon build machine free for this project; the package will follow in a later release.
 - The installed app is named "X Omnicron" with its own icon on every system.
 - iPad and other tablets (**preview**): the computer app can serve a web viewer (Settings > Display > Web viewer, off by default). Safari on an iPad then shows the computer's screen and controls it by touch, after a one-time certificate setup and the same pairing code check as other devices. Not yet tested on a real iPad.
 - iOS and iPadOS apps: not available (no iOS app exists yet).

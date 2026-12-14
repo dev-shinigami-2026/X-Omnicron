@@ -15,7 +15,7 @@ First public release. Full notes:
 
 ### Added
 
-- Packages for Windows (x64, ARM64), macOS (Apple silicon, Intel), Linux (`.deb`, `.rpm`,
+- Packages for Windows (x64, ARM64), macOS (Intel), Linux (`.deb`, `.rpm`,
   `.AppImage` on x64 and ARM64) and Android, each built, installed and started by GitHub Actions
   before it is published, scanned for malware, with checksums and build provenance attestations.
 - Automatic discovery on the local network, and a USB cable link through adb.
