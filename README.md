@@ -84,5 +84,3 @@ On Linux and macOS use `./gradlew` instead of `.\gradlew.bat`.
 | `android/` | Android app (Jetpack Compose) |
 | `.github/workflows/` | Builds, tests and publishes every package |
 | `X-Omnicron-Distribution/` | Installation guide, release notes, supported platforms |
-
-Publishing a new version on GitHub: see [HOW-TO-PUBLISH.md](HOW-TO-PUBLISH.md).
