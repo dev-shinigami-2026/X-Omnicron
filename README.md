@@ -161,9 +161,10 @@ No software can promise to be completely secure; the release notes list the know
 
 ## Code signing policy
 
-The project is applying for free code signing provided by SignPath.io, certificate by SignPath
-Foundation. Until the application is accepted and this section says otherwise, the Windows
-installers are **not** signed.
+The Windows installers are **not** code-signed yet, so Windows may show an "Unknown publisher"
+warning: click **More info**, then **Run anyway**. You can check that a download is genuine with
+the release's `CHECKSUMS.txt` and GitHub build attestations. The project plans to apply again for
+free open-source code signing once it is more widely used.
 
 When signing starts, only files built by this repository's GitHub Actions workflow
 (`.github/workflows/build.yml`) from the code in this repository are signed, and every release
